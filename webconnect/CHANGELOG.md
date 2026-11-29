@@ -2,7 +2,11 @@
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-11-29
+
 ### Changed
+
+- **Polar tab is a guided three-step flow like the Seestar app (`WCON-450`).** It shows Set up, Measure and Adjust, with a checklist for your site before starting. Adjusting shows a large left/right arrow and up/down arrow with how far to go in degrees to one decimal place, each turning green once it reads 0.1° or less, then **Polar alignment complete** and a **Finish** button. The Settle default is now 5 s and **Go to the zenith** starts unticked, matching the desktop. Needs a Master with the matching change for the arrows (an older one shows written instructions); reinstall the plugin and restart Galileo.
 
 - **Polar tab shows whether the figures are current (`WCON-450`).** The total error is rated Good, Fair or Poor in words; each update shows its reading number and age, and says **OUT OF DATE** with the reason when the latest solve did not update it; poor-pointing warnings are shown. Needs a Master with the matching change; reinstall the plugin and restart Galileo.
 

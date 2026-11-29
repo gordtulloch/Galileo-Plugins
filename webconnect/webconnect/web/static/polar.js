@@ -44,6 +44,15 @@ function targetPlot(offset) {
   return root;
 }
 
+/** One adjuster: a big arrow for which way, how far to go, and a tick once there. */
+function guideCard(guide) {
+  const arrow = { left: "←", right: "→", up: "↑", down: "↓" }[guide.direction] || "✓";
+  return el("div", { className: `polar-guide ${guide.done ? "done" : ""}` },
+    el("div", { className: "polar-arrow", "aria-hidden": "true" }, arrow),
+    el("div", {}, guide.done ? `${guide.name}: aligned` : `Move ${guide.direction}`),
+    el("div", { className: "polar-amount" }, `${(guide.arcsec / 3600).toFixed(1)}°`));
+}
+
 export function polarPage(ctx) {
   const notice = el("div", { className: "notice warn", hidden: true });
   const flags = el("div", { className: "badges" });
@@ -55,8 +64,12 @@ export function polarPage(ctx) {
   const total = el("div", { className: "polar-total", "aria-live": "polite" }, "—");
   const reading = el("div", { className: "message", role: "status" });
   const warning = el("div", { className: "notice warn", hidden: true });
-  const altitude = el("div", { className: "polar-advice" });
-  const azimuth = el("div", { className: "polar-advice" });
+  const stages = el("div", { className: "polar-stages" });
+  const setup = el("ul", {});
+  const setupCard = el("div", { className: "card" }, el("h3", {}, "Before you start"), setup);
+  const arrows = el("div", { className: "polar-guides", "aria-live": "polite" });
+  const complete = el("div", { className: "polar-complete", role: "status", hidden: true },
+    "✓ Polar alignment complete. Tighten the mount, check both stay ticked, then press Finish.");
   const hint = el("div", { className: "dim" });
   const plotBox = el("div", { className: "chart-box" });
   const trendBox = el("div", { className: "chart-box" });
@@ -64,19 +77,19 @@ export function polarPage(ctx) {
 
   const field = (label, props) => { const input = el("input", props); return { input, node: el("label", {}, label, input) }; };
   const exposure = field("Exposure (s)", { type: "number", inputMode: "decimal", min: "0.001", max: "600", step: "any", value: "5" });
-  const settle = field("Settle (s)", { type: "number", inputMode: "decimal", min: "0", max: "60", step: "any", value: "1.5" });
+  const settle = field("Settle (s)", { type: "number", inputMode: "decimal", min: "0", max: "60", step: "any", value: "5" });
   const step = field("Turn between solves (°)", { type: "number", inputMode: "decimal", min: "5", max: "60", step: "any", value: "30" });
   const direction = el("select", {}, el("option", { value: "east" }, "East"), el("option", { value: "west" }, "West"));
   const refraction = el("input", { type: "checkbox", checked: true });
-  const zenith = el("input", { type: "checkbox", checked: true });
+  const zenith = el("input", { type: "checkbox" });
 
   const start = el("button", { type: "button", className: "primary" }, "Start polar alignment");
   const stop = el("button", { type: "button", className: "danger" }, "Stop");
+  let steps = [];                              // from polar.status only; the state stream does not repeat it
 
-  const root = el("div", {}, el("h2", {}, "Polar alignment"), notice,
+  const root = el("div", {}, el("h2", {}, "Polar alignment"), notice, stages, setupCard,
     el("div", { className: "card" }, flags, el("div", { className: "row" }, start, stop), bar, progressText, messageNode),
-    el("h3", {}, "Adjust"),
-    el("div", { className: "card" }, phaseText, warning, total, reading, altitude, azimuth, hint),
+    el("div", { className: "card" }, phaseText, warning, complete, arrows, total, reading, hint),
     el("div", { className: "grid" },
       el("div", { className: "card" }, el("h3", {}, "Pole and axis"), plotBox),
       el("div", { className: "card" }, el("h3", {}, "Error over time"), trendBox)),
@@ -106,6 +119,12 @@ export function polarPage(ctx) {
     notice.textContent = `Polar alignment is not available: ${why}.`;
     start.disabled = !ctx.can("polar.start");
     stop.disabled = !ctx.can("polar.stop");
+    stop.textContent = last?.error?.aligned && running ? "Finish" : "Stop";
+    const stage = running ? (last.phase === "adjusting" ? 2 : 1) : last?.phase === "finished" && last.error ? 2 : 0;
+    stages.replaceChildren(...["1. Set up", "2. Measure", "3. Adjust"].map((name, i) =>
+      el("span", { className: i === stage ? "current" : "" }, name)));
+    setupCard.hidden = stage !== 0 || !steps.length;
+    setup.replaceChildren(...steps.map((s) => el("li", {}, s)));
     const band = last?.error?.quality;
     badges(flags, [[running ? (last.phase === "adjusting" ? "Adjusting" : "Measuring") : last?.phase === "finished" ? "Finished" : "Idle",
       running ? "warn" : ""], ...(band ? [[`Error ${band}`, BAND[band]]] : [])]);
@@ -113,6 +132,7 @@ export function polarPage(ctx) {
 
   function drawPicture(picture) {
     last = picture;
+    if (picture?.setup) steps = picture.setup;
     const error = picture?.error;
     phaseText.textContent = picture?.phase === "measuring" && picture.step
       ? `Measuring (${picture.step} of ${picture.steps}): ${picture.message}` : picture?.message || "";
@@ -121,11 +141,13 @@ export function polarPage(ctx) {
     warning.hidden = !warning.textContent;
     drawReading();
     total.className = `polar-total ${error?.quality || ""}`;
-    altitude.textContent = error?.altitude_advice || "";
-    azimuth.textContent = error?.azimuth_advice || "";
+    // A Master without guides (older than this page) still gets its two written instructions.
+    arrows.replaceChildren(...(error?.guides ? error.guides.map(guideCard)
+      : [error?.azimuth_advice, error?.altitude_advice].filter(Boolean).map((t) => el("div", {}, t))));
+    complete.hidden = !(error?.aligned && picture.running && !picture.stale);
     hint.textContent = !error ? "" : picture.target_offset_arcmin
       ? "Turn the altitude and azimuth adjusters to bring the X (the pole) into the circle (where the axis points)."
-      : "This solver gives no field geometry, so the X and circle can't be drawn; follow the adjustments above.";
+      : "This solver gives no field geometry, so the X and circle can't be drawn; follow the arrows above.";
     plotBox.replaceChildren(targetPlot(error ? picture.target_offset_arcmin : null));
     const series = [{ label: "Total error (″)", tone: "a", points: error?.trend || [] }];
     trendBox.replaceChildren(lineChart(series, { unit: "″", zero: true }));
