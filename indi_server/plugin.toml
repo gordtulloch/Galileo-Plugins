@@ -1,0 +1,14 @@
+# INDI Server plugin manifest — installed by the Galileo Plugin Marketplace or via
+# Options > Plugins > Install from file.
+#
+# Installs, runs and watches a local indiserver on Linux and macOS.
+
+name        = "indi_server"
+version     = "0.1.0"
+api_min     = "1"
+api_max     = "1"
+author      = "Gord Tulloch"
+description = "Install and run a local INDI server on Linux and macOS, and choose its drivers"
+tier        = "first_party"
+nav_level   = "secondary"
+entry_point = "indi_server"

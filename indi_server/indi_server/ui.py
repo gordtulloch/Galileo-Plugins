@@ -1,0 +1,475 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2025-2026 Gord Tulloch
+
+"""The panel on Equipment > Control Panel and the page under Options (ISRV-UI).
+
+Both only submit work to the :class:`~indi_server.service.Service` and poll its snapshots with a timer,
+so nothing slow runs on the UI thread."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from concurrent.futures import Future
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QFont, QGuiApplication
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QFileDialog,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPlainTextEdit,
+    QProgressBar,
+    QPushButton,
+    QSpinBox,
+    QTreeWidget,
+    QTreeWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from indi_server import catalogue, packages, permissions
+from indi_server.service import Service
+
+logger = logging.getLogger(__name__)
+
+_STATE_TEXT = {"stopped": "Stopped", "starting": "Starting", "running": "Running", "adopted": "Adopted",
+               "restarting": "Restarting", "failed": "Failed"}
+NIGHTLY_NOTE = ("Nightly is built from the newest INDI source, which nobody has reviewed before it is built. "
+                "Choose Stable unless you need a fix or a driver that only Nightly has.")
+
+
+def _label(text: str = "", wrap: bool = True) -> QLabel:
+    label = QLabel(text)
+    label.setWordWrap(wrap)
+    label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+    return label
+
+
+def _button(text: str, slot: Callable[[], object]) -> QPushButton:
+    button = QPushButton(text)
+    button.clicked.connect(lambda _checked=False: slot())
+    return button
+
+
+def _row(*widgets) -> QHBoxLayout:
+    row = QHBoxLayout()
+    for widget in widgets:
+        if widget is None:
+            row.addStretch(1)
+        else:
+            row.addWidget(widget)
+    return row
+
+
+class _Waiter(QWidget):
+    """Calls back on the UI thread when futures from the service finish."""
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.hide()
+        self._waiting: list[tuple[Future, Callable]] = []
+        self._timer = QTimer(self)
+        self._timer.setInterval(100)
+        self._timer.timeout.connect(self.poll)
+
+    def wait(self, future: Future, then: Callable) -> None:
+        self._waiting.append((future, then))
+        self._timer.start()
+        self.poll()
+
+    def poll(self) -> None:
+        ready = [item for item in self._waiting if item[0].done()]
+        for item in ready:
+            self._waiting.remove(item)
+        if not self._waiting:
+            self._timer.stop()
+        for future, then in ready:
+            if future.exception() is None:
+                then(future.result())
+
+
+class ServerPanel(QWidget):
+    """State, Start/Stop, drivers and log (ISRV-UI-010)."""
+
+    def __init__(self, service: Service, supported: bool = True) -> None:
+        super().__init__()
+        self._service = service
+        self._catalogue: list[catalogue.Driver] = []
+        self._tree_key: tuple = ()
+        self._log_revision = -1
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 8, 0, 0)
+        if not supported:
+            layout.addWidget(_label("INDI does not run on Windows. Use this plugin on Linux or macOS."))
+            layout.addStretch(1)
+            return
+        self._waiter = _Waiter(self)
+
+        self.state_label = _label()
+        self.state_label.setObjectName("CriteriaHeading")
+        self.source_label = _label()
+        self.address_label = _label()
+        self.message_label = _label()
+        layout.addWidget(self.state_label)
+        layout.addWidget(self.source_label)
+        layout.addWidget(self.address_label)
+        layout.addWidget(self.message_label)
+        self.permission_label = _label(permissions.advice())
+        self.permission_label.setVisible(bool(self.permission_label.text()))
+        layout.addWidget(self.permission_label)
+
+        self.start_button = _button("Start", lambda: service.start_server())
+        self.stop_button = _button("Stop", self.stop_server)
+        self.check_button = _button("Check again", self.check_again)
+        layout.addLayout(_row(self.start_button, self.stop_button, self.check_button, None))
+
+        self.search_edit = QLineEdit()
+        self.search_edit.setPlaceholderText("Search drivers by name, maker or program")
+        self.search_edit.setClearButtonEnabled(True)
+        self.search_edit.textChanged.connect(lambda _text: self.refresh(rebuild=True))
+        self.driver_edit = QLineEdit()
+        self.driver_edit.setPlaceholderText("For a driver not in the list, e.g. indi_asi_ccd")
+        self.driver_edit.returnPressed.connect(self.add_typed_driver)
+        self.add_button = _button("Add driver", self.add_typed_driver)
+        self.simulators_button = _button("Add simulators", self.add_simulators)
+        self.driver_note = _label()
+
+        self.tree = QTreeWidget()
+        self.tree.setHeaderLabels(["Driver", "Program", ""])
+        self.tree.setMinimumHeight(220)
+        self.tree.setColumnWidth(0, 340)
+        self.tree.setColumnWidth(1, 220)
+        self.tree.itemChanged.connect(self._item_changed)
+
+        drivers = QFormLayout()
+        drivers.addRow("Search", self.search_edit)
+        layout.addLayout(drivers)
+        layout.addWidget(self.tree, 3)
+        typed = QFormLayout()
+        typed.addRow("Driver program", self.driver_edit)
+        layout.addLayout(typed)
+        layout.addLayout(_row(self.add_button, self.simulators_button, None))
+        layout.addWidget(self.driver_note)
+
+        layout.addWidget(QLabel("Server log"))
+        self.log_view = QPlainTextEdit()
+        self.log_view.setReadOnly(True)
+        self.log_view.setMaximumBlockCount(500)
+        self.log_view.setMinimumHeight(120)
+        font = QFont("monospace")
+        font.setStyleHint(QFont.StyleHint.TypeWriter)
+        self.log_view.setFont(font)
+        layout.addWidget(self.log_view, 2)
+
+        self._timer = QTimer(self)
+        self._timer.setInterval(1000)
+        self._timer.timeout.connect(self.refresh)
+
+    def showEvent(self, event) -> None:  # Qt signature
+        super().showEvent(event)
+        if hasattr(self, "_timer"):
+            self._timer.start()
+            self.refresh()
+
+    def hideEvent(self, event) -> None:  # Qt signature
+        super().hideEvent(event)
+        if hasattr(self, "_timer"):
+            self._timer.stop()
+
+    # -- showing --------------------------------------------------------------------------
+
+    def refresh(self, rebuild: bool = False) -> None:
+        snap = self._service.snapshot()
+        self.state_label.setText(f"Server: {_STATE_TEXT.get(snap.state, snap.state)}")
+        self.source_label.setText(f"Program: {snap.source}")
+        self.address_label.setText(
+            f"Connect devices to localhost, port {snap.port}. The server accepts connections from other computers "
+            "on your network, so use it only on a network you trust.")
+        message = snap.message
+        if not snap.has_install and snap.state in ("stopped", "failed"):        # ISRV-DISC-030
+            message = (f"{message}\n" if message else "") + (
+                "No indiserver program was found. Download the Galileo INDI package under "
+                "Options > Plugins > INDI Server, or choose where your own is.")
+        self.message_label.setText(message)
+        self.message_label.setVisible(bool(message))
+        self.start_button.setEnabled(snap.can_start and snap.has_install)
+        self.stop_button.setEnabled(snap.can_stop)
+        notes = []
+        if snap.driver_problem:
+            notes.append(f"Drivers cannot be added or removed on this server: {snap.driver_problem}")
+        if snap.missing:
+            notes.append(f"Selected but not installed: {', '.join(snap.missing)}")
+        self.driver_note.setText("\n".join(notes))
+        self.driver_note.setVisible(bool(notes))
+        for widget in (self.tree, self.add_button, self.simulators_button, self.driver_edit):
+            widget.setEnabled(not snap.driver_problem)
+        self._catalogue = self._service.drivers()
+        key = (len(self._catalogue), snap.data_dir, snap.selected, snap.running)
+        if rebuild or key != self._tree_key:
+            self._tree_key = key
+            self._fill_tree(snap.selected, snap.running)
+        if snap.log_revision != self._log_revision:
+            self._log_revision = snap.log_revision
+            self.log_view.setPlainText("\n".join(snap.log))
+            bar = self.log_view.verticalScrollBar()
+            bar.setValue(bar.maximum())
+
+    def _fill_tree(self, selected: tuple[str, ...], running: tuple[str, ...]) -> None:
+        search = self.search_edit.text()
+        known = {d.executable for d in self._catalogue}
+        extra = [catalogue.Driver(name, "Not in the driver list", [name])
+                 for name in dict.fromkeys([*selected, *running]) if name not in known]
+        groups = (self.tree.topLevelItem(i) for i in range(self.tree.topLevelItemCount()))
+        expanded = {g.text(0) for g in groups if g is not None and g.isExpanded()}
+        scroll = self.tree.verticalScrollBar().value()
+        self.tree.blockSignals(True)
+        try:
+            self.tree.clear()
+            for group, drivers in catalogue.grouped([*self._catalogue, *extra], search).items():
+                parent = QTreeWidgetItem(self.tree, [group])
+                chosen = False
+                for driver in drivers:
+                    name = driver.executable
+                    on = name in selected or name in running
+                    chosen = chosen or on
+                    item = QTreeWidgetItem(parent, [driver.title, name, "running" if name in running else ""])
+                    item.setData(0, Qt.ItemDataRole.UserRole, name)
+                    item.setToolTip(0, "\n".join(driver.labels))
+                    item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                    item.setCheckState(0, Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
+                parent.setExpanded(chosen or bool(search) or group in expanded)
+            self.tree.verticalScrollBar().setValue(scroll)
+        finally:
+            self.tree.blockSignals(False)
+
+    # -- actions --------------------------------------------------------------------------
+
+    def _confirm_if_busy(self, what: str, then: Callable[[], object], otherwise: Callable[[], object]) -> None:
+        """Ask before stopping or removing while a connected device is busy (ISRV-PROC-070)."""
+        def decide(busy: list[str]) -> None:
+            if busy and QMessageBox.warning(
+                    self, "Devices are busy",
+                    f"These devices are busy: {', '.join(busy)}.\n\n{what} anyway?",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+                otherwise()
+                return
+            then()
+
+        self._waiter.wait(self._service.busy_devices(), decide)
+
+    def stop_server(self) -> None:
+        self._confirm_if_busy("Stop the server", lambda: self._service.stop_server(), lambda: None)
+
+    def check_again(self) -> None:
+        self._waiter.wait(self._service.check_again(), lambda _result: self.refresh(rebuild=True))
+
+    def set_driver(self, name: str, wanted: bool) -> None:
+        def done(problem: str) -> None:
+            if problem:
+                QMessageBox.warning(self, "INDI driver", problem)
+            self.refresh(rebuild=True)
+
+        def apply() -> None:
+            self._waiter.wait(self._service.set_driver(name, wanted), done)
+
+        if wanted:
+            apply()
+        else:
+            self._confirm_if_busy(f"Remove {name}", apply, lambda: self.refresh(rebuild=True))
+
+    def _item_changed(self, item: QTreeWidgetItem, column: int) -> None:
+        name = item.data(0, Qt.ItemDataRole.UserRole)
+        if column == 0 and name:
+            self.set_driver(name, item.checkState(0) == Qt.CheckState.Checked)
+
+    def add_typed_driver(self) -> None:
+        name = self.driver_edit.text().strip()
+        if name:
+            self.driver_edit.clear()
+            self.set_driver(name, True)
+
+    def add_simulators(self) -> None:
+        for name in catalogue.SIMULATORS:
+            self.set_driver(name, True)
+
+
+class OptionsPage(QWidget):
+    """Settings and the package (ISRV-UI-020)."""
+
+    def __init__(self, service: Service, supported: bool = True) -> None:
+        super().__init__()
+        self._service = service
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(24, 20, 24, 20)
+        title = QLabel("INDI Server")
+        title.setObjectName("PageTitle")
+        layout.addWidget(title)
+        if not supported:
+            layout.addWidget(_label("INDI does not run on Windows. Use this plugin on Linux or macOS."))
+            layout.addStretch(1)
+            return
+        settings = service.settings
+
+        server = QGroupBox("Server")
+        form = QFormLayout(server)
+        self.port_spin = QSpinBox()
+        self.port_spin.setRange(1, 65535)
+        self.port_spin.setValue(settings.get("port"))
+        form.addRow("Port", self.port_spin)
+        self.auto_check = QCheckBox("Start the server when Galileo starts")
+        self.auto_check.setChecked(settings.get("auto_start"))
+        form.addRow(self.auto_check)
+        self.lifetime_combo = QComboBox()
+        self.lifetime_combo.addItem("Stop the server", "with_galileo")
+        self.lifetime_combo.addItem("Leave it running", "leave_running")
+        self.lifetime_combo.setCurrentIndex(self.lifetime_combo.findData(settings.get("lifetime")))
+        form.addRow("When Galileo closes", self.lifetime_combo)
+        self.source_combo = QComboBox()
+        for text, value in (("Automatic (your own, else Galileo's)", "auto"), ("Your own INDI", "system"),
+                            ("Galileo INDI package", "galileo"), ("The location below", "custom")):
+            self.source_combo.addItem(text, value)
+        self.source_combo.setCurrentIndex(self.source_combo.findData(settings.get("source")))
+        form.addRow("Server program", self.source_combo)
+        self.location_edit = QLineEdit(settings.get("override_path"))
+        self.location_edit.setPlaceholderText("indiserver, or the folder that holds it")
+        browse = _button("Browse…", self.browse)
+        location = _row(self.location_edit, browse)
+        form.addRow("Location", location)
+        layout.addWidget(server)
+
+        package = QGroupBox("Galileo INDI package")
+        form = QFormLayout(package)
+        self.channel_combo = QComboBox()
+        self.channel_combo.addItem("Stable", "stable")
+        self.channel_combo.addItem("Nightly", "nightly")
+        self.channel_combo.setCurrentIndex(self.channel_combo.findData(settings.get("channel")))
+        form.addRow("Release channel", self.channel_combo)
+        form.addRow(_label(NIGHTLY_NOTE))
+        self.url_edit = QLineEdit(settings.get("index_url"))
+        form.addRow("Package web address", self.url_edit)
+        layout.addWidget(package)
+
+        self.save_button = _button("Save", self.save)
+        layout.addLayout(_row(None, self.save_button))
+
+        self.status_label = _label()
+        layout.addWidget(self.status_label)
+        self.check_button = _button("Check for updates", self.check_updates)
+        self.download_button = _button("Download package", self.download)
+        self.cancel_button = _button("Cancel", service.cancel_download)
+        layout.addLayout(_row(self.check_button, self.download_button, self.cancel_button, None))
+        self.progress = QProgressBar()
+        layout.addWidget(self.progress)
+        self.running_note = _label("A server that Galileo started is running. Stop it before installing or removing "
+                                   "the package.")
+        self.stop_first_button = _button("Stop server first", lambda: service.stop_server())
+        layout.addWidget(self.running_note)
+        layout.addLayout(_row(self.stop_first_button, None))
+
+        commands = QFormLayout()
+        self.install_edit, self.install_row = self._command_row(commands, "Install command", "Copy install command")
+        self.root_edit, self.root_row = self._command_row(commands, "Without sudo", "Copy root command")
+        self.uninstall_edit, self.uninstall_row = self._command_row(commands, "Uninstall command",
+                                                                    "Copy uninstall command")
+        layout.addLayout(commands)
+        layout.addStretch(1)
+
+        self._timer = QTimer(self)
+        self._timer.setInterval(500)
+        self._timer.timeout.connect(self.refresh)
+        self.refresh()
+
+    def _command_row(self, form: QFormLayout, title: str, button_text: str):
+        edit = QLineEdit()
+        edit.setReadOnly(True)
+        holder = QWidget()
+        row = _row(edit, _button(button_text, lambda: QGuiApplication.clipboard().setText(edit.text())))
+        row.setContentsMargins(0, 0, 0, 0)
+        holder.setLayout(row)
+        form.addRow(title, holder)
+        return edit, (form, holder)
+
+    @staticmethod
+    def _show_command(edit: QLineEdit, row: tuple, text: str) -> None:
+        form, holder = row
+        if edit.text() != text:
+            edit.setText(text)
+            edit.setCursorPosition(0)
+        form.setRowVisible(holder, bool(text))
+
+    def showEvent(self, event) -> None:  # Qt signature
+        super().showEvent(event)
+        if hasattr(self, "_timer"):
+            self._timer.start()
+            self.refresh()
+
+    def hideEvent(self, event) -> None:  # Qt signature
+        super().hideEvent(event)
+        if hasattr(self, "_timer"):
+            self._timer.stop()
+
+    def browse(self) -> None:
+        path, _filter = QFileDialog.getOpenFileName(self, "Choose indiserver")
+        if path:
+            self.location_edit.setText(path)
+            self.source_combo.setCurrentIndex(self.source_combo.findData("custom"))
+
+    def save(self) -> None:
+        url = self.url_edit.text().strip() or packages.DEFAULT_INDEX_URL
+        try:
+            packages.check_url(url)
+        except packages.PackageError as exc:
+            QMessageBox.warning(self, "Package web address", str(exc))
+            return
+        settings = self._service.settings
+        for key, value in (("port", self.port_spin.value()), ("auto_start", self.auto_check.isChecked()),
+                           ("lifetime", self.lifetime_combo.currentData()),
+                           ("source", self.source_combo.currentData()),
+                           ("override_path", self.location_edit.text().strip()),
+                           ("channel", self.channel_combo.currentData()), ("index_url", url)):
+            settings.set(key, value)
+        self.url_edit.setText(url)
+        self._service.check_again()
+        self.refresh()
+
+    def check_updates(self) -> None:
+        self._service.check_package()
+        self.refresh()
+
+    def download(self) -> None:
+        self._service.download_package()
+        self.refresh()
+
+    def refresh(self) -> None:
+        status = self._service.package_status()
+        installed = packages.installed_package()
+        text = status.text or packages.update_message(installed, self._service.settings.get("channel"), None)
+        self.status_label.setText(text)
+        self.check_button.setEnabled(not status.busy)
+        self.download_button.setEnabled(not status.busy)
+        self.cancel_button.setVisible(status.busy and status.total > 0)
+        self.progress.setVisible(status.busy)
+        if status.total:
+            self.progress.setRange(0, 1000)
+            self.progress.setValue(int(1000 * status.done / status.total))
+        else:
+            self.progress.setRange(0, 0)
+
+        commands = status.keygen_commands or status.commands
+        uninstall = packages.uninstall_commands() if installed else packages.Commands("", "")
+        self._show_command(self.install_edit, self.install_row, commands.sudo)
+        self._show_command(self.root_edit, self.root_row, commands.root)
+        self._show_command(self.uninstall_edit, self.uninstall_row,
+                           "\n".join(c for c in (uninstall.sudo or uninstall.root,) if c))
+        snap = self._service.snapshot()
+        warn = bool((status.folder or installed) and snap.can_stop)          # ISRV-BIN-100
+        self.running_note.setVisible(warn)
+        self.stop_first_button.setVisible(warn)

@@ -1,0 +1,3 @@
+
+# ssh signer files are read by ssh-keygen
+indi_server/indi_server/allowed_signers text eol=lf

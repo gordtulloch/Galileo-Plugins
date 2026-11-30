@@ -89,12 +89,17 @@ def build_one(plugin_dir: Path) -> Path | None:
         if f.is_file() and "__pycache__" not in f.parts
     ]
 
+    # Public keys a plugin verifies downloads with (indi_server).
+    key_files = [f for pkg in packages for f in pkg.rglob("allowed_signers")]
+
     with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.write(plugin_dir / "plugin.toml", "plugin.toml")
-        for f in sorted({*py_files, *help_files, *asset_files}):
+        for f in sorted({*py_files, *help_files, *asset_files, *key_files}):
             zf.write(f, f.relative_to(plugin_dir).as_posix())
 
     print(f"  ZIP: {dest.relative_to(REPO_ROOT)}  ({len(py_files)} .py, {len(help_files)} help file(s), {len(asset_files)} web asset(s))")
+    if name == "indi_server" and not key_files:
+        print("  WARNING: indi_server/indi_server/allowed_signers is missing: this build will refuse every package.")
     return dest
 
 

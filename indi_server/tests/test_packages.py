@@ -1,0 +1,332 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2025-2026 Gord Tulloch
+
+"""ISRV -- the signed index, download, verification and commands (TC-ISRV-BIN)."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import shlex
+import shutil
+import subprocess
+import tarfile
+from pathlib import Path
+
+import pytest
+from conftest import Response
+
+from indi_server import packages
+from indi_server.packages import Entry, Host, Index, PackageError, PackageStore
+from indi_server.service import Service
+from indi_server.settings import Settings
+
+pytestmark = pytest.mark.skipif(shutil.which("ssh-keygen") is None, reason="ssh-keygen needed")
+
+HOST = Host("linux", "ubuntu", "26.04", "amd64")
+URL = "https://example.test/indi/index.json"
+NAME = "galileo-indi-2.2.5-202611290000-ubuntu26.04-amd64"
+
+
+def tc(number):
+    return pytest.mark.requirement(f"TC-ISRV-{number}")
+
+
+def _key(folder: Path, name: str) -> tuple[Path, Path]:
+    key = folder / name
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(key)], check=True)
+    signers = folder / f"{name}.signers"
+    kind, blob = key.with_suffix(".pub").read_text().split()[:2]
+    signers.write_text(f'galileo-indi namespaces="galileo-indi-index" {kind} {blob}\n')
+    return key, signers
+
+
+@pytest.fixture(scope="module")
+def keys(tmp_path_factory):
+    return _key(tmp_path_factory.mktemp("key"), "signing")
+
+
+def make_package(*members: tuple[str, bytes], symlink: str = "") -> bytes:
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+        for name, data in members or ((f"{NAME}/install.sh", b"#!/bin/sh\n"), (f"{NAME}/payload.tar", b"p")):
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data))
+        if symlink:
+            info = tarfile.TarInfo(symlink)
+            info.type, info.linkname = tarfile.SYMTYPE, "/etc/passwd"
+            archive.addfile(info)
+    return buffer.getvalue()
+
+
+def bundle(data: bytes, **changes) -> dict:
+    entry = {"channel": "stable", "version": "2.2.5", "build": "202611290000", "platform": "linux",
+             "os": "ubuntu-26.04", "arch": "amd64", "file": f"{NAME}.tar.gz", "size": len(data),
+             "sha256": hashlib.sha256(data).hexdigest(), "path": f"2.2.5/{NAME}.tar.gz"}
+    return entry | changes
+
+
+class Web:
+    """The package server: URL -> bytes, signed with the test key."""
+
+    def __init__(self, tmp_path: Path, key: Path):
+        self.tmp, self.key = tmp_path, key
+        self.files: dict[str, bytes] = {}
+        self.fetched: list[str] = []
+        self.down = False
+
+    def publish(self, bundles: list[dict], serial: int = 10, package: bytes | None = None):
+        index = json.dumps({"schema": 1, "serial": serial, "bundles": bundles}).encode()
+        path = self.tmp / "to_sign"
+        path.write_bytes(index)
+        Path(f"{path}.sig").unlink(missing_ok=True)
+        subprocess.run(["ssh-keygen", "-q", "-Y", "sign", "-f", str(self.key), "-n", "galileo-indi-index", str(path)],
+                       check=True)
+        self.files[URL], self.files[URL + ".sig"] = index, Path(f"{path}.sig").read_bytes()
+        if package is not None:
+            self.files[f"https://example.test/indi/{bundles[0]['path']}"] = package
+
+    def __call__(self, url):
+        self.fetched.append(url)
+        if self.down:
+            raise OSError("unreachable")
+        return Response(self.files[url])
+
+
+@pytest.fixture
+def web(tmp_path, keys):
+    return Web(tmp_path, keys[0])
+
+
+@pytest.fixture
+def store(tmp_path, keys, web):
+    serial = [0]
+    store = PackageStore(tmp_path / "cache", get_serial=lambda: serial[0],
+                         set_serial=lambda v: serial.__setitem__(0, v), index_url=lambda: URL,
+                         signers=keys[1], opener=web)
+    store.serial = serial
+    return store
+
+
+@tc("BIN-110")
+def test_tc_isrv_bin_110_signed_index_is_accepted(store, web):
+    """ISRV-BIN-110"""
+    web.publish([bundle(make_package())])
+    index = store.load_index()
+    assert index.select("stable", HOST).version == "2.2.5"
+    assert store.serial == [10]
+
+
+@tc("BIN-110")
+def test_tc_isrv_bin_110_altered_index_is_refused(store, web):
+    web.publish([bundle(make_package())])
+    web.files[URL] = web.files[URL].replace(b'"2.2.5"', b'"9.9.9"')
+    with pytest.raises(PackageError, match="not signed"):
+        store.load_index()
+    assert web.fetched.count(URL) == 2          # publishing is not atomic: one second look
+    assert store.serial == [0]
+
+
+@tc("BIN-110")
+def test_tc_isrv_bin_110_other_keys_and_older_serials_are_refused(store, web, tmp_path):
+    web.publish([], serial=20)
+    store.load_index()
+    web.publish([], serial=19)
+    with pytest.raises(PackageError, match="older"):
+        store.load_index()
+    web.key = _key(tmp_path, "intruder")[0]
+    web.publish([], serial=30)
+    with pytest.raises(PackageError, match="not signed"):
+        store.load_index()
+
+
+@tc("BIN-110")
+def test_tc_isrv_bin_110_no_key_means_no_package(store, web, tmp_path):
+    web.publish([])
+    store._signers = tmp_path / "absent"
+    with pytest.raises(PackageError, match="no package signing key"):
+        store.load_index()
+
+
+@tc("BIN-050")
+def test_tc_isrv_bin_050_cached_index_is_verified_when_offline(store, web):
+    """ISRV-BIN-050: a package downloaded earlier can still be used, after the same checks."""
+    web.publish([bundle(make_package())])
+    store.load_index()
+    web.down = True
+    assert store.load_index().entries and store.offline
+    (store.folder / "index.json").write_bytes(b'{"schema":1,"serial":99,"bundles":[]}')
+    with pytest.raises(PackageError, match="not signed"):
+        store.load_index()
+
+
+@tc("BIN-040")
+def test_tc_isrv_bin_040_selection_matches_channel_release_and_architecture():
+    """ISRV-BIN-040: the newest build for exactly this channel, release and architecture."""
+    data = make_package()
+    index = Index.parse(json.dumps({"schema": 1, "serial": 1, "bundles": [
+        bundle(data), bundle(data, build="202612010000"), bundle(data, build="202701010000", arch="arm64"),
+        bundle(data, build="202702010000", os="debian-13"), bundle(data, channel="nightly"),
+        bundle(data, path="../../etc/x.tar.gz"), bundle(data, path=f"https://evil/{NAME}.tar.gz"),
+        bundle(data, file="../x.tar.gz"), bundle(data, size=-1), {"junk": 1},
+    ]}).encode())
+    assert len(index.entries) == 5
+    assert index.select("stable", HOST).build == "202612010000"
+    assert index.select("stable", Host("linux", "ubuntu", "24.04", "amd64")) is None
+
+
+@tc("BIN-040")
+def test_tc_isrv_bin_040_download_is_checked_and_kept(store, web):
+    data = make_package()
+    web.publish([bundle(data)], package=data)
+    entry = store.load_index().select("stable", HOST)
+    seen = []
+    package = store.download(entry, lambda done, total: seen.append((done, total)))
+    assert package.read_bytes() == data and seen[-1] == (len(data), len(data))
+    before = len(web.fetched)
+    assert store.download(entry) == package and len(web.fetched) == before
+
+
+@tc("BIN-040")
+@pytest.mark.parametrize("served", [b"short", b"x" * 100_000], ids=["too-short", "too-long"])
+def test_tc_isrv_bin_040_wrong_download_is_discarded(store, web, served):
+    data = make_package()
+    web.publish([bundle(data)], package=served)
+    with pytest.raises(PackageError, match="discarded"):
+        store.download(store.load_index().select("stable", HOST))
+    assert list(store.folder.glob("galileo-indi-*")) == []
+
+
+@tc("BIN-040")
+def test_tc_isrv_bin_040_same_size_other_content_is_discarded(store, web):
+    data = make_package()
+    web.publish([bundle(data)], package=bytes(len(data)))
+    with pytest.raises(PackageError, match="does not match"):
+        store.download(store.load_index().select("stable", HOST))
+
+
+@tc("BIN-040")
+def test_tc_isrv_bin_040_download_can_be_cancelled(store, web):
+    data = make_package()
+    web.publish([bundle(data)], package=data)
+    with pytest.raises(packages.Cancelled):
+        store.download(store.load_index().select("stable", HOST), cancelled=lambda: True)
+    assert list(store.folder.glob("galileo-indi-*")) == []
+
+
+@tc("BIN-040")
+@pytest.mark.parametrize("members,symlink", [
+    (((f"{NAME}/../../evil", b"x"),), ""), ((("/etc/evil", b"x"),), ""), ((("other/install.sh", b"x"),), ""),
+    (((f"{NAME}/install.sh", b"x"),), f"{NAME}/link"),
+])
+def test_tc_isrv_bin_040_unsafe_archive_is_not_unpacked(store, members, symlink):
+    data = make_package(*members, symlink=symlink)
+    store.folder.mkdir(parents=True)
+    package = store.folder / f"{NAME}.tar.gz"
+    package.write_bytes(data)
+    entry = Entry(**{k: bundle(data)[k] for k in Entry.__dataclass_fields__})
+    with pytest.raises(PackageError, match="unsafe"):
+        store.unpack(package, entry)
+    assert not (store.folder / NAME).exists()
+
+
+@tc("BIN-050")
+def test_tc_isrv_bin_050_unpacked_files_are_replaced_and_package_rechecked(store, web):
+    """ISRV-BIN-050: what the user runs is what was verified."""
+    data = make_package()
+    web.publish([bundle(data)], package=data)
+    entry = store.load_index().select("stable", HOST)
+    folder = store.unpack(store.download(entry), entry)
+    (folder / "install.sh").write_text("rm -rf /")
+    assert store.unpack(store.folder / entry.file, entry) == folder
+    assert (folder / "install.sh").read_text().startswith("#!/bin/sh")
+    (store.folder / entry.file).write_bytes(b"tampered")
+    with pytest.raises(PackageError, match="no longer matches"):
+        store.unpack(store.folder / entry.file, entry)
+
+
+@tc("BIN-050")
+def test_tc_isrv_bin_050_install_command_quotes_the_path():
+    folder = Path("/home/a user/it's/pkg")
+    commands = packages.install_commands(folder, has_sudo=True, in_group=True)
+    assert shlex.split(commands.sudo) == ["sudo", str(folder / "install.sh")]
+    assert commands.root == ""
+
+
+@tc("BIN-140")
+def test_tc_isrv_bin_140_without_sudo_or_membership():
+    """ISRV-BIN-140"""
+    folder = Path("/home/a b/pkg")
+    none = packages.install_commands(folder, has_sudo=False, in_group=False)
+    assert none.sudo == "" and shlex.split(shlex.split(none.root)[2]) == [str(folder / "install.sh")]
+    unsure = packages.install_commands(folder, has_sudo=True, in_group=False)
+    assert unsure.sudo.startswith("sudo ") and unsure.root.startswith("su -c ")
+
+
+@tc("BIN-040")
+@pytest.mark.parametrize("url", ["http://example.test/index.json", "file:///etc/passwd", "ftp://x/y"])
+def test_tc_isrv_bin_040_https_only(url):
+    with pytest.raises(PackageError, match="https"):
+        packages.check_url(url)
+
+
+@tc("BIN-080")
+def test_tc_isrv_bin_080_installed_package_and_updates(tmp_path):
+    """ISRV-BIN-080"""
+    assert packages.installed_package(tmp_path) is None
+    (tmp_path / "package.env").write_text("CHANNEL=stable\nVERSION=2.2.5\nBUILD=202611281807\n")
+    installed = packages.installed_package(tmp_path)
+    assert installed.build_date == "2026-11-28 18:07 UTC"
+    newer = Entry("stable", "2.2.6", "202612010000", "ubuntu-26.04", "amd64", "f", 1, "0", "f")
+    assert "newer build" in packages.update_message(installed, "stable", newer)
+    assert "not the channel" in packages.update_message(installed, "nightly", newer)
+
+
+@tc("BIN-110")
+def test_tc_isrv_bin_110_shipped_key_is_the_galileo_key():
+    """ISRV-BIN-110: the public key ships with the plugin."""
+    lines = packages.SIGNERS_FILE.read_text(encoding="utf-8").split()
+    assert lines[:3] == ["galileo-indi", 'namespaces="galileo-indi-index"', "ssh-ed25519"]
+
+
+# -- through the service ----------------------------------------------------------------
+
+class _Supervisor:
+    def __init__(self, values):
+        self.settings = Settings(values)
+
+
+def _prepare(store, store_values, download=True, host=HOST, monkeypatch=None):
+    service = Service(_Supervisor(store_values), store, host=host)
+    service._package_task(download=download).result(20)
+    return service.package_status()
+
+
+@tc("BIN-050")
+def test_tc_isrv_bin_050_command_only_after_verification(store, web, store_values):
+    data = make_package()
+    web.publish([bundle(data)], package=data)
+    checked = _prepare(store, store_values, download=False)
+    assert "available" in checked.text and checked.commands.sudo + checked.commands.root == ""
+    ready = _prepare(store, store_values)
+    assert "verified" in ready.text and "install.sh" in ready.commands.sudo + ready.commands.root
+
+
+@tc("BIN-090")
+def test_tc_isrv_bin_090_discovery_only_mode_says_why(store, web, store_values):
+    """ISRV-BIN-090"""
+    web.publish([bundle(make_package(), channel="nightly")])
+    status = _prepare(store, store_values)
+    assert "No stable package" in status.text and "nightly package is available" in status.text
+    assert "Linux only" in _prepare(store, store_values, host=Host("darwin", arch="arm64")).text
+
+
+@tc("BIN-130")
+def test_tc_isrv_bin_130_without_ssh_keygen_nothing_is_used(store, web, store_values, monkeypatch):
+    """ISRV-BIN-130"""
+    monkeypatch.setattr(packages, "find_ssh_keygen", lambda: None)
+    status = _prepare(store, store_values)
+    assert "openssh-client" in status.text and web.fetched == [] and status.folder == ""
+    assert status.keygen_commands is not None

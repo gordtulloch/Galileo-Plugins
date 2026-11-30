@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.backends.legacy:build"
+
+[project]
+name = "galileo-plugin-indi-server"
+version = "0.1.0"
+description = "Install and run a local INDI server from Galileo"
+license = { text = "GPL-3.0-or-later" }
+authors = [{ name = "Gord Tulloch" }]
+requires-python = ">=3.11"
+dependencies = [
+    "galileo",          # provides PluginBase, galileo.bus, galileo.platform
+]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["indi_server*"]
+
+[tool.setuptools.package-data]
+indi_server = ["help/*.md", "allowed_signers"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+
+[tool.mypy]
+python_version = "3.11"
