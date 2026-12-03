@@ -18,10 +18,10 @@
   {
     "name": "indi_server",
     "description": "Install and run a local INDI server on Linux and macOS, and choose its drivers",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "tier": "first_party",
     "author": "Gord Tulloch",
-    "download_url": "https://github.com/gordtulloch/Galileo-Plugins/releases/download/indi_server-v0.1.0/galileo-plugin-indi_server-0.1.0.zip"
+    "download_url": "https://github.com/gordtulloch/Galileo-Plugins/releases/download/indi_server-v0.1.1/galileo-plugin-indi_server-0.1.1.zip"
   },
   {
     "name": "kasa_switch",
