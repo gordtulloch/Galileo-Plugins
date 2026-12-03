@@ -17,7 +17,6 @@ from PySide6.QtGui import QFont, QGuiApplication
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QFileDialog,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
@@ -195,8 +194,8 @@ class ServerPanel(QWidget):
         message = snap.message
         if not snap.has_install and snap.state in ("stopped", "failed"):        # ISRV-DISC-030
             message = (f"{message}\n" if message else "") + (
-                "No indiserver program was found. Download the Galileo INDI package under "
-                "Options > Plugins > INDI Server, or choose where your own is.")
+                "The Galileo INDI package is not installed. Download it under "
+                "Options > Plugins > INDI Server.")
         self.message_label.setText(message)
         self.message_label.setVisible(bool(message))
         self.start_button.setEnabled(snap.can_start and snap.has_install)
@@ -332,17 +331,6 @@ class OptionsPage(QWidget):
         self.lifetime_combo.addItem("Leave it running", "leave_running")
         self.lifetime_combo.setCurrentIndex(self.lifetime_combo.findData(settings.get("lifetime")))
         form.addRow("When Galileo closes", self.lifetime_combo)
-        self.source_combo = QComboBox()
-        for text, value in (("Automatic (your own, else Galileo's)", "auto"), ("Your own INDI", "system"),
-                            ("Galileo INDI package", "galileo"), ("The location below", "custom")):
-            self.source_combo.addItem(text, value)
-        self.source_combo.setCurrentIndex(self.source_combo.findData(settings.get("source")))
-        form.addRow("Server program", self.source_combo)
-        self.location_edit = QLineEdit(settings.get("override_path"))
-        self.location_edit.setPlaceholderText("indiserver, or the folder that holds it")
-        browse = _button("Browse…", self.browse)
-        location = _row(self.location_edit, browse)
-        form.addRow("Location", location)
         layout.addWidget(server)
 
         package = QGroupBox("Galileo INDI package")
@@ -352,6 +340,8 @@ class OptionsPage(QWidget):
         self.channel_combo.addItem("Nightly", "nightly")
         self.channel_combo.setCurrentIndex(self.channel_combo.findData(settings.get("channel")))
         form.addRow("Release channel", self.channel_combo)
+        # The choice applies at once: Download and Check use it without waiting for Save.
+        self.channel_combo.currentIndexChanged.connect(self._channel_changed)
         form.addRow(_label(NIGHTLY_NOTE))
         self.url_edit = QLineEdit(settings.get("index_url"))
         form.addRow("Package web address", self.url_edit)
@@ -364,8 +354,9 @@ class OptionsPage(QWidget):
         layout.addWidget(self.status_label)
         self.check_button = _button("Check for updates", self.check_updates)
         self.download_button = _button("Download package", self.download)
+        self.remove_button = _button("Remove package", self.remove)
         self.cancel_button = _button("Cancel", service.cancel_download)
-        layout.addLayout(_row(self.check_button, self.download_button, self.cancel_button, None))
+        layout.addLayout(_row(self.check_button, self.download_button, self.remove_button, self.cancel_button, None))
         self.progress = QProgressBar()
         layout.addWidget(self.progress)
         self.running_note = _label("A server that Galileo started is running. Stop it before installing or removing "
@@ -375,10 +366,11 @@ class OptionsPage(QWidget):
         layout.addLayout(_row(self.stop_first_button, None))
 
         commands = QFormLayout()
-        self.install_edit, self.install_row = self._command_row(commands, "Install command", "Copy install command")
+        self.install_edit, self.install_row = self._command_row(commands, "System setup command",
+                                                              "Copy system setup command")
         self.root_edit, self.root_row = self._command_row(commands, "Without sudo", "Copy root command")
-        self.uninstall_edit, self.uninstall_row = self._command_row(commands, "Uninstall command",
-                                                                    "Copy uninstall command")
+        self.uninstall_edit, self.uninstall_row = self._command_row(commands, "System uninstall command",
+                                                                    "Copy system uninstall command")
         layout.addLayout(commands)
         layout.addStretch(1)
 
@@ -416,12 +408,6 @@ class OptionsPage(QWidget):
         if hasattr(self, "_timer"):
             self._timer.stop()
 
-    def browse(self) -> None:
-        path, _filter = QFileDialog.getOpenFileName(self, "Choose indiserver")
-        if path:
-            self.location_edit.setText(path)
-            self.source_combo.setCurrentIndex(self.source_combo.findData("custom"))
-
     def save(self) -> None:
         url = self.url_edit.text().strip() or packages.DEFAULT_INDEX_URL
         try:
@@ -432,19 +418,27 @@ class OptionsPage(QWidget):
         settings = self._service.settings
         for key, value in (("port", self.port_spin.value()), ("auto_start", self.auto_check.isChecked()),
                            ("lifetime", self.lifetime_combo.currentData()),
-                           ("source", self.source_combo.currentData()),
-                           ("override_path", self.location_edit.text().strip()),
                            ("channel", self.channel_combo.currentData()), ("index_url", url)):
             settings.set(key, value)
         self.url_edit.setText(url)
         self._service.check_again()
         self.refresh()
 
+    def _channel_changed(self) -> None:
+        self._service.settings.set("channel", self.channel_combo.currentData())
+        self.refresh()
+
     def check_updates(self) -> None:
+        self._channel_changed()
         self._service.check_package()
         self.refresh()
 
+    def remove(self) -> None:
+        self._service.remove_package()
+        self.refresh()
+
     def download(self) -> None:
+        self._channel_changed()
         self._service.download_package()
         self.refresh()
 
@@ -452,8 +446,11 @@ class OptionsPage(QWidget):
         status = self._service.package_status()
         installed = packages.installed_package()
         text = status.text or packages.update_message(installed, self._service.settings.get("channel"), None)
+        if not status.text and packages.system_setup_needed(installed):
+            text += " Cameras and other USB devices need one more step: press Download package to get its command."
         self.status_label.setText(text)
         self.check_button.setEnabled(not status.busy)
+        self.remove_button.setEnabled(not status.busy and installed is not None)
         self.download_button.setEnabled(not status.busy)
         self.cancel_button.setVisible(status.busy and status.total > 0)
         self.progress.setVisible(status.busy)
@@ -464,7 +461,7 @@ class OptionsPage(QWidget):
             self.progress.setRange(0, 0)
 
         commands = status.keygen_commands or status.commands
-        uninstall = packages.uninstall_commands() if installed else packages.Commands("", "")
+        uninstall = packages.system_uninstall_commands() if packages.system_setup_build() else packages.Commands("", "")
         self._show_command(self.install_edit, self.install_row, commands.sudo)
         self._show_command(self.root_edit, self.root_row, commands.root)
         self._show_command(self.uninstall_edit, self.uninstall_row,

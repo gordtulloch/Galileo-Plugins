@@ -2,6 +2,20 @@ All notable changes to this plugin are documented here ([Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.1.1]
+
+### Fixed
+
+- **Choosing Nightly and pressing Download no longer fetches Stable.** The release channel was only used after **Save**, so the first download asked for the saved Stable package, found none, and suggested the Nightly one just chosen. The channel now applies as soon as it is picked.
+
+### Changed
+
+- **The package installs in `~/.indiserver`, with no password, and the plugin does it for you.** Only one step needs administrator rights (USB rules, camera firmware and system libraries); its command is shown only when it has not been run for the installed build. The plugin no longer shows where the package is installed. It needs a package built in the new layout (`scripts/build_indi_package.sh` in the Galileo repository); the earlier `/opt` package is refused with a message. **Remove package** takes the installed copy away, and a running server is never replaced.
+
+### Removed
+
+- **The "Server program" and "Location" settings are gone.** The plugin runs only the Galileo INDI package, and no longer shows where it is installed; someone with their own INDI has no need of the plugin.
+
 ### Added
 
 - **Initial version (0.1.0), `ISRV`.** Runs a local `indiserver` on Linux and macOS, with a panel on Equipment > Control Panel (state, Start/Stop, a searchable driver list built from INDI's description files, live add and remove, server log) and settings under Options > Plugins. A server already on the port is adopted and never stopped; one that exits unexpectedly is restarted a limited number of times. Downloads the Galileo INDI package for the machine's release and processor, checks the signed index, size and SHA-256, unpacks it and shows the `sudo` (or `su`) command; the plugin runs nothing as root. Inert on Windows.

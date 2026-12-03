@@ -15,7 +15,7 @@ First-party plugins for [Galileo](https://github.com/gordtulloch/Galileo), the c
 | [allskycam](#allskycam) | Latest image and animation from an indi-allsky all-sky camera, with an optional dockable pane | 1.0.0 |
 | [wandererbox](#wandererbox) | Use the Wanderer Astro WandererBox Pro V3, Plus V3 and Dew Terminator on Galileo's Switches page | 1.0.0 |
 | [skyshot_solver](#skyshot_solver) | Add the Skyshot blind plate solver, and download its star index from Options | 0.1.0 |
-| [indi_server](#indi_server) | Install and run a local INDI server on Linux and macOS, and choose its drivers | 0.1.0 |
+| [indi_server](#indi_server) | Install and run a local INDI server on Linux and macOS, and choose its drivers | 0.1.1 |
 
 ---
 
@@ -444,7 +444,7 @@ python -m pytest
 
 ### indi_server
 
-Runs `indiserver` on the computer Galileo is on (Linux and macOS; it does nothing on Windows). It downloads the Galileo INDI package, verifies it against a signed index and shows the one command that installs it, or uses an INDI you already have. The panel is a tab on **Equipment > Control Panel**. The zip must be built with the signing public key at `indi_server/indi_server/allowed_signers`. Design: `docs/plugins/indi_server/` in the Galileo repository.
+Runs `indiserver` on the computer Galileo is on (Linux and macOS; it does nothing on Windows). It downloads the Galileo INDI package, verifies it against a signed index and installs it in `~/.indiserver` and shows the one command that needs administrator rights (USB rules, firmware, libraries). It runs only that package, not any other INDI. The panel is a tab on **Equipment > Control Panel**. The zip must be built with the signing public key at `indi_server/indi_server/allowed_signers`. Design: `docs/plugins/indi_server/` in the Galileo repository.
 
 ---
 

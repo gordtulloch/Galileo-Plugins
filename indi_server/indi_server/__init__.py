@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 
 class IndiServerPlugin(PluginBase):
     name = "IndiServerPlugin"
-    version = "0.1.0"
+    version = "0.1.1"
     api_version = "1"
     panel_level = "equipment:aux"
     panel_label = "INDI Server"

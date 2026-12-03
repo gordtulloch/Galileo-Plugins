@@ -35,7 +35,7 @@ def app():
 def service(tmp_path, bin_dir, system, clock, store_values):
     server = bin_dir / ("indiserver.exe" if os.name == "nt" else "indiserver")
     supervisor = sv.Supervisor(Settings(store_values), fifo=tmp_path / "fifo", log=tmp_path / "log", system=system,
-                               clock=clock, find_install=lambda: discovery.Install("system", server, "2.2.5"))
+                               clock=clock, find_install=lambda: discovery.Install(server, "2.2.5"))
     service = Service(supervisor, store=None)        # not begun: actions run at once
     service.check_again()
     return service
@@ -53,7 +53,7 @@ def test_tc_isrv_ui_010_panel_shows_state_source_drivers_and_log(app, service, s
     panel = ui.ServerPanel(service)
     panel.refresh()
     assert panel.state_label.text() == "Server: Stopped"
-    assert "Your own INDI 2.2.5" in panel.source_label.text()
+    assert "Galileo INDI package 2.2.5" in panel.source_label.text()
     assert panel.start_button.isEnabled() and not panel.stop_button.isEnabled()
     _items(panel.tree)["indi_simulator_ccd"].setCheckState(0, Qt.CheckState.Checked)
     assert store_values["drivers"] == ["indi_simulator_ccd"]
@@ -98,6 +98,20 @@ def test_tc_isrv_ui_020_options_are_saved(app, service, store_values):
     assert any("nobody has reviewed" in w.text() for w in page.findChildren(QtWidgets.QLabel))
 
 
+@tc("BIN-040")
+@pytest.mark.parametrize("button", ["download_button", "check_button"])
+def test_tc_isrv_bin_040_the_chosen_channel_is_used_without_saving(app, service, store_values, monkeypatch, button):
+    """ISRV-BIN-040: picking Nightly and pressing Download asks for Nightly, not the saved Stable."""
+    seen = []
+    monkeypatch.setattr(service, "download_package", lambda: seen.append(service.settings.get("channel")))
+    monkeypatch.setattr(service, "check_package", lambda: seen.append(service.settings.get("channel")))
+    page = ui.OptionsPage(service)
+    assert service.settings.get("channel") == "stable"
+    page.channel_combo.setCurrentIndex(page.channel_combo.findData("nightly"))
+    getattr(page, button).click()
+    assert seen == ["nightly"]
+
+
 @tc("BIN-100")
 def test_tc_isrv_bin_100_command_with_a_running_server_offers_to_stop_it(app, service, monkeypatch):
     """ISRV-BIN-050 / -100"""
@@ -106,9 +120,10 @@ def test_tc_isrv_bin_100_command_with_a_running_server_offers_to_stop_it(app, se
     assert page.install_edit.text() == ""
     service.start_server()
     service.submit(service.supervisor.tick)
-    service._package_status = PackageStatus(folder="/tmp/p", commands=packages.Commands("sudo /tmp/p/install.sh", ""))
+    service._package_status = PackageStatus(folder="/tmp/p",
+                                            commands=packages.Commands("sudo /tmp/p/install.sh --system --user a", ""))
     page.refresh()
-    assert page.install_edit.text() == "sudo /tmp/p/install.sh"
+    assert page.install_edit.text() == "sudo /tmp/p/install.sh --system --user a"
     assert not page.stop_first_button.isHidden()
     page.stop_first_button.click()
     page.refresh()

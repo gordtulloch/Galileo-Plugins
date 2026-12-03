@@ -12,6 +12,7 @@ import shlex
 import shutil
 import subprocess
 import tarfile
+import types
 from pathlib import Path
 
 import pytest
@@ -50,7 +51,8 @@ def keys(tmp_path_factory):
 def make_package(*members: tuple[str, bytes], symlink: str = "") -> bytes:
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
-        for name, data in members or ((f"{NAME}/install.sh", b"#!/bin/sh\n"), (f"{NAME}/payload.tar", b"p")):
+        for name, data in members or ((f"{NAME}/install.sh", b"#!/bin/sh\n"), (f"{NAME}/payload.tar", b"p"),
+                                      (f"{NAME}/system.tar", b"s")):
             info = tarfile.TarInfo(name)
             info.size = len(data)
             archive.addfile(info, io.BytesIO(data))
@@ -248,20 +250,52 @@ def test_tc_isrv_bin_050_unpacked_files_are_replaced_and_package_rechecked(store
 
 
 @tc("BIN-050")
-def test_tc_isrv_bin_050_install_command_quotes_the_path():
+def test_tc_isrv_bin_050_system_command_quotes_the_path_and_names_the_user():
     folder = Path("/home/a user/it's/pkg")
-    commands = packages.install_commands(folder, has_sudo=True, in_group=True)
-    assert shlex.split(commands.sudo) == ["sudo", str(folder / "install.sh")]
+    commands = packages.system_commands(folder, "bob", has_sudo=True, in_group=True)
+    assert shlex.split(commands.sudo) == ["sudo", str(folder / "install.sh"), "--system", "--user", "bob"]
     assert commands.root == ""
+
+
+@tc("BIN-060")
+def test_tc_isrv_bin_060_the_package_installs_in_the_users_folder_without_root():
+    """ISRV-BIN-060: the install is the package's own installer, as the user; a failure says why."""
+    assert packages.PREFIX == Path.home() / ".indiserver"
+    seen = []
+
+    def runner(command, **kwargs):
+        seen.append(command)
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    packages.install_user(Path("/cache/pkg"), runner)
+    assert seen == [[str(Path("/cache/pkg/install.sh")), "--user"]]
+
+    def failing(command, **kwargs):
+        return types.SimpleNamespace(returncode=1, stdout="", stderr="a" + chr(10) + "b" + chr(10) + "ERROR: disk full")
+
+    with pytest.raises(PackageError, match="disk full"):
+        packages.install_user(Path("/cache/pkg"), failing)
+
+
+@tc("BIN-060")
+def test_tc_isrv_bin_060_system_step_is_needed_until_it_has_run_for_this_build(tmp_path):
+    installed = packages.Installed("stable", "2.2.5", "202601010000")
+    assert packages.system_setup_needed(installed, tmp_path)
+    (tmp_path / "system.env").write_text("BUILD=202512010000" + chr(10))
+    assert packages.system_setup_needed(installed, tmp_path)
+    (tmp_path / "system.env").write_text("BUILD=202601010000" + chr(10))
+    assert not packages.system_setup_needed(installed, tmp_path)
+    assert not packages.system_setup_needed(None, tmp_path)
 
 
 @tc("BIN-140")
 def test_tc_isrv_bin_140_without_sudo_or_membership():
     """ISRV-BIN-140"""
     folder = Path("/home/a b/pkg")
-    none = packages.install_commands(folder, has_sudo=False, in_group=False)
-    assert none.sudo == "" and shlex.split(shlex.split(none.root)[2]) == [str(folder / "install.sh")]
-    unsure = packages.install_commands(folder, has_sudo=True, in_group=False)
+    wanted = [str(folder / "install.sh"), "--system", "--user", "bob"]
+    none = packages.system_commands(folder, "bob", has_sudo=False, in_group=False)
+    assert none.sudo == "" and shlex.split(shlex.split(none.root)[2]) == wanted
+    unsure = packages.system_commands(folder, "bob", has_sudo=True, in_group=False)
     assert unsure.sudo.startswith("sudo ") and unsure.root.startswith("su -c ")
 
 
@@ -294,8 +328,13 @@ def test_tc_isrv_bin_110_shipped_key_is_the_galileo_key():
 # -- through the service ----------------------------------------------------------------
 
 class _Supervisor:
+    can_stop = False
+
     def __init__(self, values):
         self.settings = Settings(values)
+
+    def check(self):
+        return None
 
 
 def _prepare(store, store_values, download=True, host=HOST, monkeypatch=None):
@@ -305,13 +344,33 @@ def _prepare(store, store_values, download=True, host=HOST, monkeypatch=None):
 
 
 @tc("BIN-050")
-def test_tc_isrv_bin_050_command_only_after_verification(store, web, store_values):
+def test_tc_isrv_bin_050_install_and_command_only_after_verification(store, web, store_values, monkeypatch):
     data = make_package()
     web.publish([bundle(data)], package=data)
+    installed = []
+    monkeypatch.setattr(packages, "install_user", installed.append)
+    monkeypatch.setattr(packages, "installed_package", lambda *a: packages.Installed("stable", "2.2.5", "1"))
+    monkeypatch.setattr(packages, "system_setup_build", lambda *a: "")
     checked = _prepare(store, store_values, download=False)
     assert "available" in checked.text and checked.commands.sudo + checked.commands.root == ""
+    assert installed == []
     ready = _prepare(store, store_values)
-    assert "verified" in ready.text and "install.sh" in ready.commands.sudo + ready.commands.root
+    assert "installed" in ready.text and len(installed) == 1
+    assert "--system" in ready.commands.sudo + ready.commands.root
+    monkeypatch.setattr(packages, "system_setup_build", lambda *a: "1")
+    assert _prepare(store, store_values).commands.sudo == ""
+
+
+@tc("BIN-100")
+def test_tc_isrv_bin_100_a_running_server_is_not_replaced(store, web, store_values, monkeypatch):
+    """ISRV-BIN-100: nothing is downloaded or installed while the server it would replace is running."""
+    data = make_package()
+    web.publish([bundle(data)], package=data)
+    monkeypatch.setattr(packages, "install_user", lambda folder: pytest.fail("installed over a running server"))
+    service = Service(_Supervisor(store_values), store, host=HOST)
+    service.supervisor.can_stop = True
+    service._package_task(download=True).result(20)
+    assert "running" in service.package_status().text
 
 
 @tc("BIN-090")

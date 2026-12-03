@@ -1,15 +1,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2025-2026 Gord Tulloch
 
-"""The Galileo INDI package: signed index, download, verification and the install command (ISRV-BIN).
+"""The Galileo INDI package: signed index, download, verification and install (ISRV-BIN).
 
-Nothing here runs the installer or any privileged command. The order is fixed: the index signature is
-checked before the index is parsed, and a package is only unpacked, and its command only given out,
-after its size and SHA-256 match the signed entry. There is no way to skip these checks.
+The package installs in the user's own ``~/.indiserver``, by its own installer run as the user. Nothing
+here runs a privileged command: the one step that needs root (runtime libraries, USB rules, firmware) is
+given to the user as a command. The order is fixed: the index signature is checked before the index is
+parsed, and a package is only unpacked, installed, and its command only given out, after its size and
+SHA-256 match the signed entry. There is no way to skip these checks.
 """
 
 from __future__ import annotations
 
+import getpass
 import hashlib
 import json
 import logging
@@ -30,8 +33,9 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 DEFAULT_INDEX_URL = "https://www.galileo-imaging.com/indi/index.json"
-PREFIX = Path("/opt/galileo-indi")
+PREFIX = Path.home() / ".indiserver"
 STATE_DIR = PREFIX / ".galileo-indi"
+SYSTEM_DIR = Path("/var/lib/galileo-indi")          # written by the root step of the installer
 SIGNERS_FILE = Path(__file__).parent / "allowed_signers"
 IDENTITY = "galileo-indi"
 NAMESPACE = "galileo-indi-index"
@@ -237,6 +241,15 @@ class Installed:
         return f"{b[:4]}-{b[4:6]}-{b[6:8]} {b[8:10]}:{b[10:12]} UTC" if len(b) >= 12 and b.isdigit() else b
 
 
+def system_setup_build(system_dir: Path = SYSTEM_DIR) -> str:
+    """The build whose root step (USB rules, firmware, libraries) has been run, or ``""``."""
+    return read_os_release(system_dir / "system.env").get("BUILD", "")
+
+
+def system_setup_needed(installed: Installed | None, system_dir: Path = SYSTEM_DIR) -> bool:
+    return installed is not None and system_setup_build(system_dir) != installed.build
+
+
 def installed_package(state_dir: Path = STATE_DIR) -> Installed | None:
     values = read_os_release(state_dir / "package.env")       # same KEY=value format
     if not values.get("VERSION"):
@@ -286,12 +299,43 @@ def root_commands(command: list[str], has_sudo: bool | None = None, in_group: bo
                     root="" if has_sudo and in_group else f"su -c {shlex.quote(line)}")
 
 
-def install_commands(folder: Path, **kwargs) -> Commands:
-    return root_commands([str(folder / "install.sh")], **kwargs)
+def current_user() -> str:
+    try:
+        return getpass.getuser()
+    except (KeyError, OSError):
+        return os.environ.get("USER", "")
 
 
-def uninstall_commands(state_dir: Path = STATE_DIR, **kwargs) -> Commands:
-    return root_commands([(state_dir / "uninstall.sh").as_posix()], **kwargs)
+def system_commands(folder: Path, user: str | None = None, **kwargs) -> Commands:
+    """The root step of the installer, for *user*'s copy (ISRV-BIN-050)."""
+    return root_commands([str(folder / "install.sh"), "--system", "--user", user or current_user()], **kwargs)
+
+
+def system_uninstall_commands(system_dir: Path = SYSTEM_DIR, **kwargs) -> Commands:
+    return root_commands([(system_dir / "uninstall.sh").as_posix(), "--system"], **kwargs)
+
+
+def _run_script(command: list[str], what: str, runner: Callable = subprocess.run) -> None:
+    try:
+        result = runner(command, capture_output=True, text=True, errors="replace",
+                        timeout=900, check=False, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise PackageError(f"{what} could not be run: {exc}") from exc
+    if result.returncode != 0:
+        tail = " ".join((result.stderr or result.stdout or "").strip().splitlines()[-3:])
+        raise PackageError(f"{what} failed: {tail or f'exit code {result.returncode}'}")
+
+
+def install_user(folder: Path, runner: Callable = subprocess.run) -> None:
+    """Install the unpacked, verified package in the user's folder with its own installer, as the user."""
+    _run_script([str(folder / "install.sh"), "--user"], "Installing the package", runner)
+
+
+def remove_user(state_dir: Path = STATE_DIR, runner: Callable = subprocess.run) -> None:
+    script = state_dir / "uninstall.sh"
+    if not script.is_file():
+        raise PackageError("The Galileo INDI package is not installed.")
+    _run_script([str(script)], "Removing the package", runner)
 
 
 def ssh_keygen_commands(**kwargs) -> Commands:
@@ -445,6 +489,10 @@ class PackageStore:
             raise
         if not (destination / "install.sh").is_file():
             raise PackageError("The package holds no installer.")
+        if not all((destination / part).is_file() for part in ("payload.tar", "system.tar")):
+            shutil.rmtree(destination, ignore_errors=True)
+            raise PackageError("This is an older kind of package, made for /opt, which this plugin does not install. "
+                               "A newer build is needed.")
         os.chmod(destination / "install.sh", 0o755)  # noqa: S103 -- the user runs it
         return destination
 

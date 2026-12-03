@@ -112,8 +112,7 @@ class Supervisor:
         self.fifo_path = Path(fifo)
         self.log = LogTail(log)
         self.log.start_at_end()
-        self._find_install = find_install or (
-            lambda: discovery.choose(settings.get("source"), settings.get("override_path")))
+        self._find_install = find_install or discovery.find_install
         self._clock = clock
         self._bus = bus or get_bus()
 
@@ -236,8 +235,8 @@ class Supervisor:
     def _spawn(self) -> None:
         install = self.refresh_install()
         if install is None:
-            self._fail("No indiserver program was found. Install the Galileo INDI package or choose a location "
-                       "under Options > Plugins > INDI Server.")
+            self._fail("The Galileo INDI package is not installed. Download and install it under "
+                       "Options > Plugins > INDI Server.")
             return
         selected = [d for d in self.settings.get("drivers") if valid_driver_name(d)]
         self.missing = [d for d in selected if not self._installed(d, install)]

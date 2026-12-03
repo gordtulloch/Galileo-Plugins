@@ -172,7 +172,7 @@ class Service:
         install = sup.install
         self._snapshot = Snapshot(
             state=sup.state, message=sup.message, port=sup.port,
-            source=install.describe() if install else "No INDI server program found",
+            source=install.describe() if install else "The Galileo INDI package is not installed",
             has_install=install is not None, data_dir=str(install.data_dir) if install else "",
             can_start=sup.can_start, can_stop=sup.can_stop, owned=sup.owned,
             driver_problem=self._driver_problem, running=self._running,
@@ -244,7 +244,7 @@ class Service:
         installed = packages.installed_package()
         reason = host.unsupported_reason()
         if reason:
-            return PackageStatus(text=f"{reason} The plugin can still run an INDI you installed yourself.")
+            return PackageStatus(text=f"{reason}")
         if packages.find_ssh_keygen() is None:                  # ISRV-BIN-130
             commands = packages.ssh_keygen_commands()
             return PackageStatus(
@@ -269,11 +269,43 @@ class Service:
             self._package_status = PackageStatus(busy=True, text=f"Downloading {entry.version}…",
                                                  done=done, total=total)
 
+        if self.supervisor.can_stop:                            # ISRV-BIN-100: its programs are about to be replaced
+            return PackageStatus(text="The INDI server is running. Stop it, then download again to install "
+                                      "the new package.")
         package = self.store.download(entry, progress, self._cancel.is_set)
         self._package_status = PackageStatus(busy=True, text="Verifying and unpacking…")
         folder = self.store.unpack(package, entry)
         self.store.prune(entry)
-        return PackageStatus(
-            text=f"{channel.title()} {entry.version} is downloaded and verified. "
-                 f"Run the command below in a terminal to install it.{offline}",
-            folder=str(folder), commands=packages.install_commands(folder))
+        self._package_status = PackageStatus(busy=True, text="Installing…")
+        packages.install_user(folder)                           # as the user, from the verified package
+        self.submit(self._check_again)                          # look for the program that is now there
+        now = packages.installed_package()
+        text = f"{channel.title()} {entry.version} is installed.{offline}"
+        commands = packages.Commands("", "")
+        if packages.system_setup_needed(now):                   # ISRV-BIN-050: the only step that needs root
+            commands = packages.system_commands(folder)
+            text += (" Cameras and other USB devices need one more step, which needs administrator rights: "
+                     "run the command below in a terminal.")
+        return PackageStatus(text=text, folder=str(folder), commands=commands)
+
+    def remove_package(self) -> Future:
+        """Remove the user's copy of the package (the root step has its own command)."""
+        if self.supervisor.can_stop:
+            done: Future = Future()
+            self._package_status = PackageStatus(text="Stop the INDI server first, then remove the package.")
+            done.set_result(None)
+            return done
+        future: Future = Future()
+
+        def work() -> None:
+            try:
+                packages.remove_user()
+                self._package_status = PackageStatus(text="The Galileo INDI package is removed.")
+                self.submit(self._check_again)
+            except packages.PackageError as exc:
+                self._package_status = PackageStatus(text=str(exc))
+            future.set_result(None)
+
+        self._package_status = PackageStatus(busy=True, text="Removing the package…")
+        threading.Thread(target=work, name="indi-packages", daemon=True).start()
+        return future

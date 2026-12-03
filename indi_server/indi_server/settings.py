@@ -14,22 +14,19 @@ from indi_server.packages import CHANNELS, DEFAULT_INDEX_URL
 
 DEFAULT_PORT = 7624
 LIFETIMES = ("with_galileo", "leave_running")
-SOURCES = ("auto", "system", "galileo", "custom")
 
 DEFAULTS: dict[str, Any] = {
     "channel": "stable",
     "port": DEFAULT_PORT,
     "auto_start": False,
     "lifetime": "with_galileo",
-    "source": "auto",
-    "override_path": "",
     "drivers": [],
     "index_url": DEFAULT_INDEX_URL,
     "last_index_serial": 0,
     "last_pid": 0,
 }
 
-_CHOICES = {"channel": CHANNELS, "lifetime": LIFETIMES, "source": SOURCES}
+_CHOICES = {"channel": CHANNELS, "lifetime": LIFETIMES}
 
 
 class Settings:

@@ -54,18 +54,6 @@ Starts the server automatically, unless one is already running on the port.
 
 **Stop the server** ends a server Galileo started. **Leave it running** keeps it going, so a mount keeps tracking if Galileo closes or crashes; the next Galileo adopts it.
 
-## Server program
-
-Which `indiserver` to run. **Automatic** uses your own INDI install if one is found, and otherwise the Galileo INDI package.
-
-## Location
-
-The `indiserver` program, or the folder holding it, used when **Server program** is **The location below**.
-
-## Browse
-
-Chooses the `indiserver` program with a file dialog.
-
 ## Release channel
 
 **Stable** is the latest INDI release. **Nightly** is built from the newest INDI source, which is not reviewed before it is built. Only one channel is installed at a time; installing the other replaces it.
@@ -84,7 +72,7 @@ Reads the package list and says what is installed and what is offered for your L
 
 ## Download package
 
-Downloads the package for your release channel, checks its signature, size and checksum, unpacks it and shows the command to install it. A package already downloaded is checked again, not downloaded again. Galileo never runs the command itself.
+Downloads the package for your release channel, checks its signature, size and checksum, and installs it for you, in a folder of your own. No password is needed for that. A package already downloaded is checked again, not downloaded again. If cameras and other USB devices need the system step, its command is shown; Galileo never runs that command itself. Stop the INDI server first: it is not replaced while it is running.
 
 ## Cancel
 
@@ -94,13 +82,17 @@ Stops a download. The partial file is deleted.
 
 Stops the server before you install or remove the package.
 
-## Install command
+## Remove package
 
-Copy this into a terminal and run it. It asks for your password because the installer adds system libraries and device rules. Afterwards press **Check again** on the Control Panel, and reconnect your USB devices.
+Removes the Galileo INDI package from your folder. The system part (device rules and firmware) has its own command, shown when it is installed. Stop the INDI server first.
 
-## Copy install command
+## System setup command
 
-Puts the install command on the clipboard. If `ssh-keygen`, needed to check packages, is missing, the command shown installs it.
+Copy this into a terminal and run it, once per new package. It asks for your password because it installs system libraries, USB device rules and camera firmware. Afterwards press **Check again** on the Control Panel, and reconnect your USB devices.
+
+## Copy system setup command
+
+Puts the system setup command on the clipboard. If `ssh-keygen`, needed to check packages, is missing, the command shown installs it instead.
 
 ## Without sudo
 
@@ -110,14 +102,14 @@ For computers without `sudo`, or where you are not allowed to use it: run this f
 
 Puts the `su` form of the command on the clipboard.
 
-## Uninstall command
+## System uninstall command
 
-Removes the installed Galileo INDI package. Your own INDI, if you have one, is not touched.
+Removes the device rules and firmware that the system setup installed, and puts back any file it replaced.
 
-## Copy uninstall command
+## Copy system uninstall command
 
-Puts the uninstall command on the clipboard.
+Puts the system uninstall command on the clipboard.
 
 ## When no package is offered
 
-Packages are built for particular Linux releases and processors. Elsewhere, including macOS, the plugin can still run an INDI you installed yourself.
+Packages are built for particular Linux releases and processors (Debian 12 and 13 and Ubuntu 26.04 first). Other systems, including macOS, have none yet.

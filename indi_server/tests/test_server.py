@@ -32,7 +32,7 @@ def sup(tmp_path, bin_dir, system, clock, store_values):
     server = bin_dir / ("indiserver.exe" if os.name == "nt" else "indiserver")
     supervisor = sv.Supervisor(
         Settings(store_values), fifo=tmp_path / "fifo", log=tmp_path / "server.log", system=system, clock=clock,
-        bus=bus, find_install=lambda: discovery.Install("system", server, "2.2.5"))
+        bus=bus, find_install=lambda: discovery.Install(server, "2.2.5"))
     supervisor.events = events
     return supervisor
 
@@ -58,12 +58,13 @@ def test_tc_isrv_bin_010_channel_defaults_to_stable_and_is_stored(store_values):
 
 @tc("DISC-010")
 @pytest.mark.skipif(os.name == "nt", reason="POSIX program names")
-def test_tc_isrv_disc_010_finds_installs_and_tells_the_package_apart(tmp_path, bin_dir):
-    """ISRV-DISC-010: the Galileo package is recognised even when it is on PATH."""
-    found = discovery.find_installs(galileo_prefix=bin_dir.parent, system_dirs=(), path_env=str(bin_dir))
-    assert found == {"galileo": bin_dir / "indiserver"}
-    found = discovery.find_installs(galileo_prefix=tmp_path / "none", system_dirs=(str(bin_dir),), path_env="")
-    assert found == {"system": bin_dir / "indiserver"}
+def test_tc_isrv_disc_010_finds_only_the_galileo_package(tmp_path, bin_dir):
+    """ISRV-DISC-010: only the package under its own folder is used, whatever else is on PATH."""
+    found = discovery.find_install(prefix=bin_dir.parent, versions=lambda s: "2.2.6")
+    assert found == discovery.Install(bin_dir / "indiserver", "2.2.6")
+    assert found.describe() == "Galileo INDI package 2.2.6"
+    assert str(bin_dir) not in found.describe()
+    assert discovery.find_install(prefix=tmp_path / "none") is None
 
 
 @tc("DISC-010")
@@ -74,18 +75,15 @@ def test_tc_isrv_disc_010_version_from_usage_text():
 
 
 @tc("DISC-020")
-def test_tc_isrv_disc_020_source_precedence_and_override(monkeypatch, tmp_path):
-    """ISRV-DISC-020: own install first, then the package; either can be forced, or a location given."""
-    both = {"system": tmp_path / "s" / "indiserver", "galileo": tmp_path / "g" / "indiserver"}
-    monkeypatch.setattr(discovery, "find_installs", lambda **kw: dict(both))
-    pick = lambda source, path="": discovery.choose(source, path, versions=lambda s: "")
-    assert pick("auto").kind == "system"
-    assert pick("galileo").kind == "galileo"
-    del both["system"]
-    assert pick("auto").kind == "galileo"
-    assert pick("system") is None
-    monkeypatch.setattr(discovery, "custom_server", lambda location: tmp_path / location)
-    assert pick("custom", "indiserver").kind == "custom"
+def test_tc_isrv_disc_020_the_package_is_the_only_source(monkeypatch, tmp_path):
+    """ISRV-DISC-020: no setting picks another program or location, and an old one is ignored."""
+    from indi_server.settings import DEFAULTS
+    assert not {"source", "override_path"} & set(DEFAULTS)
+    other = tmp_path / "bin"
+    other.mkdir()
+    (other / "indiserver").write_text("#!/bin/sh")
+    monkeypatch.setenv("PATH", str(other))
+    assert discovery.find_install(prefix=tmp_path / "none") is None
 
 
 # -- driver list ----------------------------------------------------------------------
