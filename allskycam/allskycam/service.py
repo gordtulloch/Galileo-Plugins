@@ -5,18 +5,22 @@
 
 One :class:`AllSkyService` per plugin feeds every view (the sidebar page and the dock pane), so an
 image is downloaded once however many places show it. Downloads run on a worker thread -- never the
-UI thread -- and at most one is in flight; a tick that arrives while one is running is skipped.
+UI thread, and holding no Qt object -- and at most one is in flight; a tick that arrives while one is
+running is skipped.
 """
 
 from __future__ import annotations
 
 import copy
+import itertools
 import logging
+import threading
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import Any
 
-from PySide6.QtCore import QObject, QRunnable, QThreadPool, QTimer, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
 
 from allskycam import cycle
 from allskycam.buffer import FrameBuffer
@@ -26,29 +30,61 @@ from allskycam.cycle import CycleResult, run_cycle
 
 logger = logging.getLogger(__name__)
 
+# One fetch and one connection test at a time. Plain Python threads that never hold a Qt object: a
+# QRunnable subclass is deleted by Qt on its pool thread, and a job referring to a PySide object could then
+# tear that object's wrapper down on two threads at once, which corrupts the heap and aborts Galileo (the
+# same fault fixed in Galileo's Library screens).
+_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="allskycam")
+_TOKENS = itertools.count(1)
 
-class _ResultSignal(QObject):
-    done = Signal(object)
 
+class _Dispatcher(QObject):
+    """Carries a finished job's result to the UI thread (a queued signal, since it is emitted from a worker
+    thread) and calls that job's callback there, unless the service that started it has been destroyed."""
 
-class _Job(QRunnable):
-    """Runs *fn* on a pool thread and delivers its return value on the signal's (UI) thread."""
+    finished = Signal(int, object)                  # token, result
 
-    def __init__(self, fn: Callable[[], Any], signal: _ResultSignal) -> None:
+    def __init__(self) -> None:
         super().__init__()
-        self._fn = fn
-        self._signal = signal
+        self._pending: dict[int, tuple[QObject, Callable[[Any], None]]] = {}
+        self._lock = threading.Lock()
+        self.finished.connect(self._deliver)
 
-    def run(self) -> None:
+    def add(self, owner: QObject, callback: Callable[[Any], None]) -> int:
+        token = next(_TOKENS)
+        with self._lock:
+            self._pending[token] = (owner, callback)
+        return token
+
+    def _deliver(self, token: int, result: Any) -> None:
+        from shiboken6 import isValid
+
+        with self._lock:
+            entry = self._pending.pop(token, None)
+        if entry is not None and isValid(entry[0]):
+            entry[1](result)
+
+
+_dispatcher: _Dispatcher | None = None
+
+
+def _run_in_background(owner: QObject, fn: Callable[[], Any], callback: Callable[[Any], None]) -> None:
+    """Call *fn* on a worker thread and *callback(result)* on the UI thread. Call from the UI thread."""
+    global _dispatcher
+    if _dispatcher is None:                         # created on the UI thread, and lives as long as it
+        _dispatcher = _Dispatcher()
+    token = _dispatcher.add(owner, callback)
+    finished = _dispatcher.finished
+
+    def job() -> None:
         try:
-            result = self._fn()
-        except Exception as exc:  # never let a pool thread die silently
+            result = fn()
+        except Exception as exc:  # never let a worker thread die silently
             logger.exception("AllSkyCam background job failed")
             result = CycleResult(cycle.ERROR, f"Unexpected error: {exc}")
-        try:
-            self._signal.done.emit(result)
-        except RuntimeError:
-            pass        # the service was destroyed (app exit, plugin removed) while this job ran
+        finished.emit(token, result)
+
+    _EXECUTOR.submit(job)
 
 
 class AllSkyService(QObject):
@@ -73,12 +109,6 @@ class AllSkyService(QObject):
         self._status = ""
         self._running = False
         self._busy = False
-        self._pool = QThreadPool(self)
-        self._pool.setMaxThreadCount(2)         # one fetch + one connection test at a time
-        self._fetch_signal = _ResultSignal()
-        self._fetch_signal.done.connect(self._on_fetch_done)
-        self._test_signal = _ResultSignal()
-        self._test_signal.done.connect(self._on_test_done)
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.fetch_now)
         self._set_status(self._idle_status())
@@ -163,7 +193,8 @@ class AllSkyService(QObject):
                 logger.exception("Site-location provider failed")
         known = self._known_url
         self._busy = True
-        self._pool.start(_Job(lambda: self._cycle_fn(config, location, known), self._fetch_signal))
+        cycle_fn = self._cycle_fn
+        _run_in_background(self, lambda: cycle_fn(config, location, known), self._on_fetch_done)
 
     def _on_fetch_done(self, result: CycleResult) -> None:
         self._busy = False
@@ -197,10 +228,10 @@ class AllSkyService(QObject):
                 return False, "indi-allsky returned no image."
             return True, f"Connected — received a {len(frame.data) / 1024:.0f} kB image."
 
-        self._pool.start(_Job(_try, self._test_signal))
+        _run_in_background(self, _try, self._on_test_done)
 
     def _on_test_done(self, result: Any) -> None:
         if isinstance(result, tuple):
             self.test_finished.emit(*result)
-        else:                                   # _Job's last-resort CycleResult for an unexpected crash
+        else:                                   # the last-resort CycleResult for an unexpected crash
             self.test_finished.emit(False, getattr(result, "message", "Test failed"))
