@@ -15,6 +15,8 @@ First-party plugins for [Galileo](https://github.com/gordtulloch/Galileo), the c
 | [allskycam](#allskycam) | Latest image and animation from an indi-allsky all-sky camera, with an optional dockable pane | 1.0.0 |
 | [wandererbox](#wandererbox) | Use the Wanderer Astro WandererBox Pro V3, Plus V3 and Dew Terminator on Galileo's Switches page | 1.0.0 |
 | [skyshot_solver](#skyshot_solver) | Add the Skyshot blind plate solver, and download its star index from Options | 0.1.0 |
+| [tetra3_solver](#tetra3_solver) | Add ESA's tetra3 offline plate solver, and build its star databases for your optics | 0.1.0 |
+| [astrometry_solver](#astrometry_solver) | Add astrometry.net plate solving, both a local solve-field and the nova.astrometry.net web service | 0.1.0 |
 | [indi_server](#indi_server) | Install and run a local INDI server on Linux and macOS, and choose its drivers | 0.1.1 |
 
 ---
@@ -234,7 +236,7 @@ def test_tc_vst_040_import_from_file(): ...
 
 ## skyshot_solver
 
-**Skyshot blind plate solver** — registers a solver backend through `PluginContext.register_solver_backend` (core `PLUG-220`), so [Skyshot](https://github.com/ashtree74/skyshot-solver) appears beside ASTAP, astrometry.net and tetra3 under Options > Solve and on the Solve screen. Its **Options > Skyshot** page sets the program path and downloads the star index (SHA-256 verified, resumable, never overwriting an installed index).
+**Skyshot blind plate solver** — registers a solver backend through `PluginContext.register_solver_backend` (core `PLUG-220`), so [Skyshot](https://github.com/ashtree74/skyshot-solver) appears beside ASTAP and the other solvers under Options > Solve and on the Solve screen. Its **Options > Skyshot** page sets the program path and downloads the star index (SHA-256 verified, resumable, never overwriting an installed index).
 
 Experimental. Skyshot publishes no binaries, so the **Build Skyshot engine** workflow (`.github/workflows/skyshot-engine.yml`, run by hand) builds it unmodified from one pinned upstream commit for Windows x64, Linux x64, Linux ARM64 and macOS Apple silicon, using upstream's own tests and packager, and can publish the archives as a release. The plugin downloads the right one and trusts only the SHA-256 values pinned in `skyshot_solver/skyshot_solver/engine_builds.py`: after publishing, commit the copy of that file attached to the release and release a new plugin version. Published builds: release `skyshot-engine-v0.1.0-76f0181` (upstream commit `76f0181`), pinned from plugin 0.1.1. Other computers (an Intel Mac, say) build Skyshot themselves (`cargo build --release --locked`). The plugin has so far downloaded and run the Windows build only, with Skyshot's synthetic demo. Requirements `SKY-010`…`SKY-070`: `docs/plugins/skyshot_solver/` in the Galileo repository.
 
@@ -242,6 +244,30 @@ Experimental. Skyshot publishes no binaries, so the **Build Skyshot engine** wor
 
 ```bash
 cd Galileo-Plugins/skyshot_solver
+pytest tests
+python build_zip.py
+```
+
+---
+
+## tetra3_solver
+
+**tetra3 plate solver** — registers a solver backend (core `PLUG-220`) for ESA's [tetra3](https://github.com/esa/tetra3), formerly built into Galileo, so it appears beside ASTAP under Options > Solve and on the Solve screen. Its **Options > Tetra3** page chooses a star-pattern database and builds ones matched to a Pier's (or every Pier's) field of view; a solve uses the built database that suits the frame. The plugin installs tetra3 (a pinned git requirement, Apache-2.0) into its own folder. Requirements `T3S-010`…`T3S-050`: `docs/plugins/tetra3_solver/` in the Galileo repository.
+
+```bash
+cd Galileo-Plugins/tetra3_solver
+pytest tests
+python build_zip.py
+```
+
+---
+
+## astrometry_solver
+
+**astrometry.net plate solvers** — registers two solver backends (core `PLUG-220`), formerly built into Galileo: a local `solve-field` and the nova.astrometry.net web service (needs an API key; uploads the frame). Its **Options > Astrometry.net** page sets the `solve-field` path and the API key. Requirements `AST-010`…`AST-030`: `docs/plugins/astrometry_solver/` in the Galileo repository.
+
+```bash
+cd Galileo-Plugins/astrometry_solver
 pytest tests
 python build_zip.py
 ```

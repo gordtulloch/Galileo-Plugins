@@ -1,0 +1,16 @@
+# tetra3 plate-solver plugin manifest — installed by the Galileo Plugin Marketplace or via
+# Options > Plugins > Install from file.
+#
+# Adds ESA's tetra3 ("lost in space") plate solver beside ASTAP and the other solvers, with a page
+# under Options to choose a star-pattern database and to build ones matched to each Pier's field of view.
+
+name        = "tetra3_solver"
+version     = "0.1.0"
+api_min     = "1"
+api_max     = "1"
+author      = "Gord Tulloch"
+description = "Add ESA's tetra3 offline plate solver, and build its star databases for your optics"
+tier        = "first_party"
+nav_level   = "secondary"
+entry_point = "tetra3_solver"
+requires    = ["tetra3 @ git+https://github.com/esa/tetra3.git@f9fa2eb9a32a5efc529e2d86f0b59f35b1e9028d"]   # ESA tetra3 (Apache-2.0); not on PyPI, pinned to a tested commit

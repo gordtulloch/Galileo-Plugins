@@ -1,0 +1,15 @@
+# astrometry.net plate-solver plugin manifest — installed by the Galileo Plugin Marketplace or via
+# Options > Plugins > Install from file.
+#
+# Adds astrometry.net as two solvers beside ASTAP: a local solve-field installation, and the
+# nova.astrometry.net web service.
+
+name        = "astrometry_solver"
+version     = "0.1.0"
+api_min     = "1"
+api_max     = "1"
+author      = "Gord Tulloch"
+description = "Add astrometry.net plate solving, both a local solve-field and the nova.astrometry.net web service"
+tier        = "first_party"
+nav_level   = "secondary"
+entry_point = "astrometry_solver"
