@@ -30,6 +30,10 @@ from nodeconnect.wire import (
 
 Transport = Callable[[str, dict[str, Any]], dict[str, Any]]
 
+# The Master's Connect Link listens here (galileo.connect_link.server.DEFAULT_PORT). An address typed
+# without a port, such as ``https://observatory.local``, means this, not HTTPS's 443.
+DEFAULT_PORT = 8765
+
 
 class LinkError(Exception):
     """The Master refused or could not be reached; the message is shown to the user."""
@@ -73,7 +77,7 @@ def https_transport(base_url: str, token: str, fingerprint: str, timeout: float 
     parts = urllib.parse.urlsplit(base_url)
 
     def send(path: str, body: dict[str, Any]) -> dict[str, Any]:
-        conn = http.client.HTTPSConnection(parts.hostname or "", parts.port or 443, timeout=timeout, context=ctx)
+        conn = http.client.HTTPSConnection(parts.hostname or "", parts.port or DEFAULT_PORT, timeout=timeout, context=ctx)
         try:
             conn.connect()
             der = conn.sock.getpeercert(binary_form=True) if conn.sock else None       # type: ignore[union-attr]
@@ -113,7 +117,7 @@ def open_transport(address: str, timeout: float = 15.0):
     parts = urllib.parse.urlsplit(address)
 
     def send(method: str, path: str, body: dict[str, Any] | None) -> Reply:
-        conn = http.client.HTTPSConnection(parts.hostname or "", parts.port or 443, timeout=timeout, context=ctx)
+        conn = http.client.HTTPSConnection(parts.hostname or "", parts.port or DEFAULT_PORT, timeout=timeout, context=ctx)
         try:
             conn.connect()
             der = conn.sock.getpeercert(binary_form=True) if conn.sock else None       # type: ignore[union-attr]

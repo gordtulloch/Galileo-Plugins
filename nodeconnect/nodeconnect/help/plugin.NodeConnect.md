@@ -10,7 +10,7 @@ The spoke's half of the page. Enter the Master's address, press **Pair with Mast
 
 ## Master address
 
-The address of the Master's Connect Link, for example `https://observatory.local:8765`. If you leave off `https://` it is added for you. Disabled once this computer is paired, and on a computer that already has spokes of its own.
+The address of the Master's Connect Link, for example `https://observatory.local:8765`. If you leave off `https://` it is added for you, and if you leave off the port it is 8765, the Connect Link's default. Disabled once this computer is paired, and on a computer that already has spokes of its own.
 
 ## Pair with Master
 

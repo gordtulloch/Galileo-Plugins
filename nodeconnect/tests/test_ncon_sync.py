@@ -284,3 +284,19 @@ def test_tc_ncon_300_a_failure_backs_off_without_raising_and_recovers(world):
     assert 3.75 <= SpokeSync.backoff_delay(1, rand=lambda: 0.0) < SpokeSync.backoff_delay(1, rand=lambda: 1.0) <= 6.25
     world.fail = False
     assert world.sync.run_once(world).state == IDLE and world.sync.failures == 0
+
+
+@pytest.mark.requirement("TC-NCON-130")
+@pytest.mark.priority("MVP")
+def test_tc_ncon_130_master_rows_that_predate_change_tracking_still_reach_a_new_node(world):
+    """NCON-130: configuration that existed on the Master before tracking was installed (rev 0, never
+    dirty) is adopted with a revision and sent on the first sync, not silently withheld."""
+    seed_master(world)
+    with world.side("master"):
+        for t in ("device_configs", "piers", "observatories", "app_settings"):
+            database.execute_sql(f"UPDATE {t} SET dirty = 0, rev = 0")
+    r = world.sync.run_once(world)
+    assert r.pulled >= 4
+    assert q(world, "spoke", "SELECT driver FROM device_configs")[0]["driver"] == "indi_asi"
+    keys = {(x["namespace"], x["key"]) for x in q(world, "spoke", "SELECT namespace, key FROM app_settings")}
+    assert ("imaging", "gain") in keys and ("connect_link", "port") not in keys

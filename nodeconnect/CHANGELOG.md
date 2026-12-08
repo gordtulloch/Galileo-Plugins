@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **The Master now logs each pull.** One INFO line from `nodeconnect.master` says how many tables were considered, how many changes were offered per table, and how many local rows were given a revision, so "the node received nothing" can be told apart from "the node never asked".
+
+### Fixed
+
+- **A new node received no configuration from a Master whose settings predate change tracking.** The Master only offered rows that had been given a revision, and rows created before tracking was installed never were (they carry revision 0 and are not marked changed), so a node paired and "synced" with 0 received and Revision 0. The Master now gives such rows a revision the first time a node asks, and they replicate normally. Node-local items stay excluded.
+- **Pair with Master timed out when the address had no port.** An address such as `https://GT-HPGAMER.local` was contacted on port 443, where nothing listens, so pairing failed with "Cannot reach the Master: timed out" and the Master never saw a request. A missing port now means the Connect Link's default, 8765. The inline help notes this.
+
 ## [0.1.2] - 2026-11-25
 
 Version bump so the Marketplace offers the changes below to installs of 0.1.1.

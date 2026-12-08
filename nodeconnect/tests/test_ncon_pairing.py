@@ -174,3 +174,30 @@ def test_tc_ncon_030_only_nodeconnect_requests_are_the_desks_to_approve(db):
         desk.approve(other.request_id)
     with pytest.raises(PairingFailed):
         desk.reject(other.request_id)
+
+
+@pytest.mark.requirement("TC-NCON-030")
+@pytest.mark.priority("MVP")
+def test_tc_ncon_030_address_without_a_port_uses_the_connect_link_port(monkeypatch):
+    """NCON-030: an address typed without a port is contacted on the Connect Link's port, not 443."""
+    import http.client
+
+    from nodeconnect import link
+
+    seen = {}
+
+    class Conn:
+        def connect(self):
+            raise OSError("stop")
+
+        def close(self):
+            pass
+
+    def fake(host, port, **kw):
+        seen["port"] = port
+        return Conn()
+
+    monkeypatch.setattr(http.client, "HTTPSConnection", fake)
+    with pytest.raises(link.LinkError):
+        link.open_transport("https://obs.local")("GET", "/x", None)
+    assert seen["port"] == link.DEFAULT_PORT == 8765

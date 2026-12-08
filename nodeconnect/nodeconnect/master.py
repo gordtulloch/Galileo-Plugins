@@ -71,6 +71,12 @@ class MasterService:
                     continue
                 tracking.mark_clean(spec.table, "id = ?", (row["id"],), self._issuer.commit_rev(spec.table))
                 n += 1
+            # Rows that existed before change tracking was installed carry rev 0 and never went dirty,
+            # so nothing would ever offer them to a spoke: adopt them with a revision of their own.
+            for row in repl.rows(f"SELECT * FROM {spec.table} WHERE rev = 0 AND dirty = 0"):
+                if spec.replicates(row):
+                    tracking.mark_clean(spec.table, "id = ?", (row["id"],), self._issuer.commit_rev(spec.table))
+                    n += 1
         return n
 
     # -- pull -----------------------------------------------------------------------------------
@@ -78,7 +84,7 @@ class MasterService:
         """Per table (dependency order): the changes above the spoke's revision and tombstone cursor,
         and the table's current revision and newest tombstone, which the spoke records once it has
         applied them."""
-        self.commit_local()
+        adopted = self.commit_local()
         allowed = set(tables) if tables is not None else None
         out = []
         for spec in repl.specs():
@@ -96,6 +102,10 @@ class MasterService:
                            for t in tombs if repl.tombstone_replicates(spec, t["key"]))
             out.append({"table": spec.table, "rev": self._issuer.current(spec.table),
                         "tomb": tombs[-1]["id"] if tombs else last_tomb, "changes": changes})
+        sent = {e["table"]: len(e["changes"]) for e in out if e["changes"]}
+        logger.info("NodeConnect pull: %d table(s) considered, %d change(s) offered%s%s", len(out),
+                    sum(sent.values()), f" {sent}" if sent else "",
+                    f"; {adopted} local row(s) given a revision" if adopted else "")
         return out
 
     # -- push -----------------------------------------------------------------------------------
