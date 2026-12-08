@@ -488,6 +488,41 @@ def test_tc_asc_020_stopped_service_discards_late_results(qapp):
     assert len(svc.buffer) == 0 and svc.running is False
 
 
+@pytest.mark.requirement("TC-ASC-020")
+@pytest.mark.priority("MVP")
+def test_tc_asc_020_worker_holds_no_qt_object_and_a_destroyed_service_gets_nothing(qapp):
+    """ASC-020: the fetch runs on a plain worker thread whose job refers to no Qt object (Qt deleting a
+    QRunnable on its pool thread could otherwise tear a PySide wrapper down on two threads and abort
+    Galileo); its result is delivered on the UI thread, and dropped if the service has been destroyed."""
+    import threading
+
+    import shiboken6
+    from PySide6.QtCore import QObject
+
+    from allskycam import service as service_module
+
+    ran_on, delivered, released = [], [], threading.Event()
+
+    def slow_fetch():
+        ran_on.append(threading.current_thread() is threading.main_thread())
+        released.wait(5)
+        return cycle.CycleResult(cycle.UNCHANGED)
+
+    owner = QObject()
+    service_module._run_in_background(owner, slow_fetch, delivered.append)
+    shiboken6.delete(owner)                                 # the service is destroyed mid-fetch
+    released.set()
+    _wait(qapp, lambda: False, timeout=0.3)
+    assert ran_on == [False] and delivered == []
+
+    live = QObject()
+    on_ui = []
+    service_module._run_in_background(
+        live, lambda: 7, lambda r: on_ui.append((r, threading.current_thread() is threading.main_thread())))
+    assert _wait(qapp, lambda: on_ui == [(7, True)])
+    assert not hasattr(service_module, "QRunnable") and not hasattr(service_module, "QThreadPool")
+
+
 @pytest.mark.requirement("TC-ASC-040")
 @pytest.mark.priority("MVP")
 def test_tc_asc_040_apply_config_persists_resizes_and_restarts_the_animation(qapp):

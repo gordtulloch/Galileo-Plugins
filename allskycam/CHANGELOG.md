@@ -4,6 +4,12 @@ All notable changes to this plugin are documented here ([Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.1.1]
+
+### Fixed
+
+- **Galileo could abort ("Fatal Python error: Aborted", a glibc heap-corruption error) after an AllSkyCam fetch or connection test, most likely when the plugin was disabled or Galileo was closing.** Downloads ran as a Python `QRunnable`, which Qt deletes on its own pool thread while the job still refers to a PySide object, so that object's wrapper could be torn down on two threads at once. The same fault crashed Galileo's Library screens. Fetches and connection tests now run on a plain Python thread pool whose jobs hold no Qt object, and results reach the UI thread through one long-lived object, which drops them if the service has gone. Nothing visible changes.
+
 ## [1.1.0]
 
 ### Added
