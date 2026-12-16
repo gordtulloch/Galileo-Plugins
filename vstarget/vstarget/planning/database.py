@@ -98,13 +98,12 @@ CREATE TABLE IF NOT EXISTS plan_targets (
     -- Per-target optional session blocks; NULL in a plan saved before they were per target
     platesolve       INTEGER,
     autofocus        INTEGER,
-    dither           INTEGER,
     guiding          INTEGER
 );
 """
 
 
-_BLOCK_FIELDS = ("platesolve", "autofocus", "dither", "guiding")
+_BLOCK_FIELDS = ("platesolve", "autofocus", "guiding")
 
 
 def default_plan_db_path() -> Path:
@@ -171,7 +170,7 @@ class PlanStore:
                     aavso_filters, other_info, last_data_point,
                     priority, constellation, solar_conjunction,
                     script_filters, script_counts, script_intervals, script_binning,
-                    platesolve, autofocus, dither, guiding
+                    platesolve, autofocus, guiding
                 ) VALUES (
                     :sort_order, :star_name, :ra, :dec, :var_type,
                     :min_mag, :min_mag_band, :max_mag, :max_mag_band,
@@ -179,7 +178,7 @@ class PlanStore:
                     :aavso_filters, :other_info, :last_data_point,
                     :priority, :constellation, :solar_conjunction,
                     :script_filters, :script_counts, :script_intervals, :script_binning,
-                    :platesolve, :autofocus, :dither, :guiding
+                    :platesolve, :autofocus, :guiding
                 )
                 """,
                 [_plan_row(i, ot) for i, ot in enumerate(targets)],

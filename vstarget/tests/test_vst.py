@@ -370,10 +370,10 @@ def test_tc_vst_100_block_ticks_are_saved_with_the_plan(tmp_path):
     path = tmp_path / "plan.db"
     store = database.PlanStore(path)
     store.save_plan([models.ObservingTarget(
-        aavso=models.AAVSOTarget(star_name="Mira", ra=34.8, dec=-3.0), platesolve=False, dither=True,
+        aavso=models.AAVSOTarget(star_name="Mira", ra=34.8, dec=-3.0), platesolve=False, autofocus=True,
     )])
     saved = store.load_plan({"platesolve": True})[0]
-    assert (saved.platesolve, saved.dither, saved.guiding) == (False, True, False)
+    assert (saved.platesolve, saved.autofocus, saved.guiding) == (False, True, False)
 
     with store._conn:
         store._conn.execute("UPDATE plan_targets SET platesolve = NULL, autofocus = NULL")

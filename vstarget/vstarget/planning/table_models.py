@@ -240,11 +240,11 @@ class TargetsModel(QAbstractTableModel):
     HEADERS: ClassVar[list[str]] = [
         "Name", "RA (h)", "Dec (°)", "Const.",
         "Filter ✎", "Count ✎", "Interval (s) ✎", "Binning ✎",
-        "Plate solve", "Autofocus", "Dither", "Guiding",
+        "Plate solve", "Autofocus", "Guiding",
     ]
     _EDITABLE: ClassVar[set[int]] = {4, 5, 6, 7}
     # Tick-box column -> the ObservingTarget attribute it shows.
-    BLOCK_COLUMNS: ClassVar[dict[int, str]] = {8: "platesolve", 9: "autofocus", 10: "dither", 11: "guiding"}
+    BLOCK_COLUMNS: ClassVar[dict[int, str]] = {8: "platesolve", 9: "autofocus", 10: "guiding"}
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -436,7 +436,6 @@ class TargetsModel(QAbstractTableModel):
 _BLOCK_TOOLTIPS = {
     "platesolve": "Plate-solve after slewing to this target",
     "autofocus": "Run an autofocus routine on this target before imaging",
-    "dither": "Dither between each filter's exposures",
     "guiding": "Start guiding on this target and stop when its exposures finish",
 }
 

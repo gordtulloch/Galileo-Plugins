@@ -103,10 +103,6 @@ A tick box on each target in the plan. Ticked, the session plate-solves after sl
 
 A tick box on each target. Ticked, the session runs an autofocus on that target before imaging it. The column heading sets all targets.
 
-## Dither
-
-A tick box on each target. Ticked, the session dithers between that target's filters. The column heading sets all targets.
-
 ## Guiding
 
 A tick box on each target. Ticked, the session starts guiding on that target and stops it when its exposures finish. The column heading sets all targets.

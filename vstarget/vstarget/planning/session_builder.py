@@ -15,7 +15,6 @@ target contributes:
     Target block
     [PlateSolve] [Autofocus] [GuideStart]      - whichever the target has ticked
     Image block per filter                      - count x interval, binning
-    [Dither] between Image blocks
     [GuideStop]
 
 The per-target parameter strings (``script_filters`` and friends) are parallel
@@ -75,7 +74,6 @@ def build_blocks(targets: list) -> list:
     """
     from galileo.ui.sessions import (
         AutofocusBlock,
-        DitherBlock,
         GuideStartBlock,
         GuideStopBlock,
         ImageBlock,
@@ -97,7 +95,7 @@ def build_blocks(targets: list) -> list:
         if ot.guiding:
             blocks.append(GuideStartBlock())
 
-        image_blocks = [
+        blocks.extend(
             ImageBlock(
                 exposure=exposure,
                 count=count,
@@ -106,11 +104,7 @@ def build_blocks(targets: list) -> list:
                 frame_type="Light",
             )
             for filter_name, count, exposure, binning in _capture_steps(ot)
-        ]
-        for i, block in enumerate(image_blocks):
-            if i and ot.dither:
-                blocks.append(DitherBlock())
-            blocks.append(block)
+        )
 
         if ot.guiding:
             blocks.append(GuideStopBlock())

@@ -207,5 +207,4 @@ class ObservingTarget:
     # The optional session blocks for this target (SES-120), ticked in the table.
     platesolve: bool = True
     autofocus: bool = False
-    dither: bool = False
     guiding: bool = False

@@ -192,14 +192,6 @@ class VstSettings:
         self._s.setValue("session/autofocus", bool(v))
 
     @property
-    def block_dither(self) -> bool:
-        return self._value("session/dither", False, type=bool)
-
-    @block_dither.setter
-    def block_dither(self, v: bool) -> None:
-        self._s.setValue("session/dither", bool(v))
-
-    @property
     def block_guiding(self) -> bool:
         return self._value("session/guiding", False, type=bool)
 

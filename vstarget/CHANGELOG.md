@@ -15,7 +15,8 @@ All notable changes to this plugin are documented here ([Keep a Changelog](https
 ### Changed
 
 - **The Download button is now "Submit Query" and is a small button on the "Observable only" row,** under the Sections panel whose ticks it queries.
-- **Plate solve, Autofocus, Dither and Guiding are now tick-box columns in Observation Targets, set per target.** The collapsible "Session Options" section is gone; New Target Defaults, Preview Session and Create Session are always shown. Clicking a block column's heading sets it for every target and for those added later. A saved plan takes your previous choices.
+- **Dither is no longer offered;** sessions made by Create Session have no Dither blocks, including from plans saved with it ticked. Needs the plugin reinstalled from its zip and Galileo restarted.
+- **Plate solve, Autofocus and Guiding are now tick-box columns in Observation Targets, set per target.** The collapsible "Session Options" section is gone; New Target Defaults, Preview Session and Create Session are always shown. Clicking a block column's heading sets it for every target and for those added later. A saved plan takes your previous choices.
 - **The session and results lists in VS Analysis are transparent too.**
 - **Both target tables are transparent,** so the background picture shows through, and the editable cells are white text on that background on the dark theme instead of pale text on a near-white tint.
 - **The "Variable Stars" menu item is now "VS Targets", listed above "VS Analysis"** in the Science menu, so planning comes before analysis. The order needs a Galileo that lists a plugin's panels in the order the plugin declares them; the new name needs the plugin reinstalled from its zip and Galileo restarted.
