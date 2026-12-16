@@ -2,6 +2,12 @@
 
 All notable changes to this plugin are documented here ([Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format).
 
+## [Unreleased]
+
+### Fixed
+
+- **Solutions now include the image's orientation** (a CD matrix fitted to the matched stars), so VSTarget can use tetra3 and Polar Alignment can place positions on the frame.
+
 ## [0.1.0] - 2026-12-07
 
 ### Added

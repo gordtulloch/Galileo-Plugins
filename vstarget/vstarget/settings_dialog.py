@@ -30,8 +30,6 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from vstarget.planning.models import TELESCOPE_PRESETS
-
 
 class VstSettingsDialog(QDialog):
     """Tabbed settings for the variable-star planning panel."""
@@ -51,7 +49,7 @@ class VstSettingsDialog(QDialog):
 
         tabs = QTabWidget()
         tabs.addTab(self._build_api_tab(), "API")
-        tabs.addTab(self._build_telescope_tab(), "Telescope")
+        tabs.addTab(self._build_telescope_tab(), "Limits")
         tabs.addTab(self._build_defaults_tab(), "Capture Defaults")
         tabs.addTab(self._build_analysis_tab(), "Analysis")
         root.addWidget(tabs)
@@ -102,28 +100,12 @@ class VstSettingsDialog(QDialog):
         tab = QWidget()
         layout = QVBoxLayout(tab)
 
-        preset_row = QHBoxLayout()
-        preset_row.addWidget(QLabel("Preset:"))
-        self._preset_combo = QComboBox()
-        self._preset_combo.addItems(list(TELESCOPE_PRESETS.keys()))
-        self._preset_combo.currentTextChanged.connect(self._on_preset_changed)
-        preset_row.addWidget(self._preset_combo, 1)
-        layout.addLayout(preset_row)
+        note = QLabel("The telescope and location come from the Pier and Observatory selected in Galileo.")
+        note.setWordWrap(True)
+        layout.addWidget(note)
 
-        box = QGroupBox("Location")
+        box = QGroupBox("Observing limits")
         form = QFormLayout(box)
-
-        self._lat_spin = QDoubleSpinBox()
-        self._lat_spin.setRange(-90.0, 90.0)
-        self._lat_spin.setDecimals(4)
-        self._lat_spin.setSuffix("°")
-        self._lat_spin.setToolTip("North positive, South negative")
-
-        self._lon_spin = QDoubleSpinBox()
-        self._lon_spin.setRange(-180.0, 180.0)
-        self._lon_spin.setDecimals(4)
-        self._lon_spin.setSuffix("°")
-        self._lon_spin.setToolTip("East positive, West negative")
 
         self._alt_spin = QDoubleSpinBox()
         self._alt_spin.setRange(0.0, 90.0)
@@ -139,8 +121,6 @@ class VstSettingsDialog(QDialog):
         self._sun_spin.setSuffix("°")
         self._sun_spin.setToolTip("Sun altitude defining dusk/dawn (typically -5° to -12°)")
 
-        form.addRow("Latitude:", self._lat_spin)
-        form.addRow("Longitude:", self._lon_spin)
         form.addRow("Min target altitude:", self._alt_spin)
         form.addRow("Sun altitude (dusk/dawn):", self._sun_spin)
         layout.addWidget(box)
@@ -205,29 +185,11 @@ class VstSettingsDialog(QDialog):
         if folder:
             self._workdir_edit.setText(folder)
 
-    def _on_preset_changed(self, name: str) -> None:
-        preset = TELESCOPE_PRESETS.get(name)
-        if not preset or name == "Custom":
-            return
-        self._lat_spin.setValue(preset["latitude"])
-        self._lon_spin.setValue(preset["longitude"])
-        self._alt_spin.setValue(preset["target_altitude"])
-        self._sun_spin.setValue(preset["sun_altitude"])
-
     def _load(self) -> None:
         s = self.settings
         self._api_key_edit.setText(s.api_key)
         self._observer_code_edit.setText(s.observer_code)
 
-        name = s.telescope_name
-        if name in TELESCOPE_PRESETS:
-            self._preset_combo.setCurrentText(name)
-        else:
-            self._preset_combo.setCurrentText("Custom")
-        # Set the spins after the combo so a preset's signal doesn't clobber
-        # a custom site the user previously saved.
-        self._lat_spin.setValue(s.latitude)
-        self._lon_spin.setValue(s.longitude)
         self._alt_spin.setValue(s.target_altitude)
         self._sun_spin.setValue(s.sun_altitude)
 
@@ -242,9 +204,6 @@ class VstSettingsDialog(QDialog):
         s.api_key = self._api_key_edit.text().strip()
         s.observer_code = self._observer_code_edit.text().strip()
 
-        s.telescope_name = self._preset_combo.currentText()
-        s.latitude = self._lat_spin.value()
-        s.longitude = self._lon_spin.value()
         s.target_altitude = self._alt_spin.value()
         s.sun_altitude = self._sun_spin.value()
 

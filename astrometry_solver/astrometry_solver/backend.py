@@ -147,7 +147,7 @@ class NovaBackend(SolverBackend):
         if not session:
             return SolveResult(success=False, failure_reason="nova.astrometry.net rejected the API key")
         options: dict = {"session": session, "publicly_visible": "n", "allow_commercial_use": "n",
-                         "allow_modifications": "n"}
+                         "allow_modifications": "n", "crpix_center": True}
         fov = params.fov_hint_deg
         if fov > 0:
             options.update(scale_units="degwidth", scale_type="ul", scale_lower=fov * 0.8, scale_upper=fov * 1.25)
@@ -168,6 +168,9 @@ class NovaBackend(SolverBackend):
             if job_id is not None:
                 status = self._request(f"jobs/{job_id}").get("status")
                 if status == "success":
+                    solved = self._job_wcs(job_id)
+                    if solved is not None:
+                        return solved
                     cal = self._request(f"jobs/{job_id}/calibration")
                     return SolveResult(success=True, ra_deg=float(cal["ra"]), dec_deg=float(cal["dec"]),
                                        rotation_deg=float(cal.get("orientation", 0.0)),
@@ -176,6 +179,21 @@ class NovaBackend(SolverBackend):
                     return SolveResult(success=False, failure_reason="No solution found")
             time.sleep(_NOVA_POLL_S)
         return SolveResult(success=False, failure_reason="nova.astrometry.net timed out")
+
+    def _job_wcs(self, job_id) -> SolveResult | None:
+        """The solved job's WCS, which carries the orientation and parity the calibration summary
+        leaves ambiguous; ``None`` when it cannot be downloaded or read."""
+        try:
+            with urlopen_http(f"{self.web_url.rstrip('/')}/wcs_file/{job_id}", timeout=60) as response:
+                content = response.read()
+            with tempfile.TemporaryDirectory(prefix="galileo_nova_") as outdir:
+                path = Path(outdir) / "solved.wcs"
+                path.write_bytes(content)
+                result = result_from_wcs(path)
+        except Exception:
+            logger.info("Could not fetch the WCS of nova job %s", job_id, exc_info=True)
+            return None
+        return result if result.success else None
 
     def _request(self, path: str, fields: dict | None = None, file: Path | None = None) -> dict:
         """One call to the nova.astrometry.net JSON API (blocking; runs on a worker thread)."""

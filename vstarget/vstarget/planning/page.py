@@ -21,7 +21,7 @@ import os
 import re
 import urllib.parse
 
-from PySide6.QtCore import QModelIndex, Qt, QUrl
+from PySide6.QtCore import QModelIndex, Qt, QUrl, QTimer
 from PySide6.QtGui import QDesktopServices, QFont, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -42,6 +42,7 @@ from PySide6.QtWidgets import (
     QSplitter,
     QTableView,
     QTextEdit,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -114,6 +115,24 @@ class VSTPlanningPage(QWidget):
         self._build()
         self._restore_plan()
 
+        # The top bar raises no event plugins can hear, so the Pier label is re-read while shown.
+        self._pier_timer = QTimer(self)
+        self._pier_timer.setInterval(2000)
+        self._pier_timer.timeout.connect(self._refresh_pier_label)
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._refresh_pier_label()
+        self._pier_timer.start()
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        self._pier_timer.stop()
+        super().hideEvent(event)
+
+    def _refresh_pier_label(self) -> None:
+        from vstarget import host
+        self._pier_lbl.setText(host.describe())
+
     # -- Construction ------------------------------------------------------
 
     def _build(self) -> None:
@@ -156,8 +175,33 @@ class VSTPlanningPage(QWidget):
         return panel
 
     def _build_sections_box(self) -> QWidget:
-        box = QGroupBox("Sections  (used for download and display filter)")
-        box_layout = QVBoxLayout(box)
+        box = QWidget()
+        outer_layout = QVBoxLayout(box)
+        outer_layout.setContentsMargins(0, 0, 0, 0)
+        outer_layout.setSpacing(2)
+
+        # Collapsed each time the view opens, so the target list gets the room.
+        toggle = QToolButton()
+        toggle.setText("Sections  (used for download and display filter)")
+        toggle.setProperty("helpKey", "sections")
+        toggle.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        toggle.setArrowType(Qt.RightArrow)
+        toggle.setCheckable(True)
+        toggle.setAutoRaise(True)
+        outer_layout.addWidget(toggle)
+
+        body = QWidget()
+        body.setVisible(False)
+        outer_layout.addWidget(body)
+
+        def _expand(expanded: bool) -> None:
+            body.setVisible(expanded)
+            toggle.setArrowType(Qt.DownArrow if expanded else Qt.RightArrow)
+
+        toggle.toggled.connect(_expand)
+        self._sections_toggle = toggle
+
+        box_layout = QVBoxLayout(body)
         box_layout.setSpacing(2)
 
         quick_row = QHBoxLayout()
@@ -434,6 +478,11 @@ class VSTPlanningPage(QWidget):
         self._status_lbl = QLabel("")
         row.addWidget(self._status_lbl, 1)
 
+        self._pier_lbl = QLabel("")
+        self._pier_lbl.setStyleSheet("color: gray; font-size: 11px; padding: 0 6px;")
+        row.addWidget(self._pier_lbl)
+        self._refresh_pier_label()
+
         self._db_lbl = QLabel("✓ DB" if self._store is not None else "⚠ DB")
         self._db_lbl.setToolTip(
             f"Plan database: {self._store.path}" if self._store is not None
@@ -488,7 +537,7 @@ class VSTPlanningPage(QWidget):
         self._loading_plan = False
         self._recalc_target_summary()
 
-        message = f"Ready  |  Telescope: {self.settings.telescope_name}"
+        message = "Ready"
         if saved:
             message += f"  |  {len(saved)} target(s) restored from previous session"
         self._show_status(message)
@@ -512,9 +561,7 @@ class VSTPlanningPage(QWidget):
             self._def_interval.setText(self.settings.default_intervals)
             self._def_binning.setText(self.settings.default_binning)
             self._refresh_workdir_label()
-            self._show_status(
-                f"Settings saved  |  Telescope: {self.settings.telescope_name}"
-            )
+            self._show_status("Settings saved")
 
     def _save_defaults(self) -> None:
         self.settings.default_filters = self._def_filter.text().strip()
@@ -548,7 +595,17 @@ class VSTPlanningPage(QWidget):
             )
             return
 
+        from vstarget import host
         from vstarget.planning.aavso_client import FetchTargetsThread
+
+        site = host.site_location()
+        if site is None and self._observable_cb.isChecked():
+            QMessageBox.information(
+                self, "No Observatory Location",
+                "\"Observable only\" needs the latitude and longitude of the selected Observatory. "
+                "Set them in Galileo, or untick it.",
+            )
+            return
 
         self._download_btn.setEnabled(False)
         self._download_btn.setText("Submitting…")
@@ -558,8 +615,8 @@ class VSTPlanningPage(QWidget):
             api_key=self.settings.api_key,
             sections=sections,
             observable=self._observable_cb.isChecked(),
-            latitude=self.settings.latitude,
-            longitude=self.settings.longitude,
+            latitude=site.latitude if site else None,
+            longitude=site.longitude if site else None,
             target_altitude=self.settings.target_altitude,
             sun_altitude=self.settings.sun_altitude,
             parent=self,
@@ -818,18 +875,28 @@ class VSTPlanningPage(QWidget):
             )
             return
 
-        telescope = normalize_telescope(self.settings.telescope_name)
+        from vstarget import host
+
+        names = host.telescope_names()
+        if not names:
+            QMessageBox.information(self, "Suggest Exposures", "Select a Pier in Galileo's top bar first.")
+            return
+        wanted = {normalize_telescope(n) for n in names}
+        telescope = ", ".join(sorted(wanted))
+        stored = self.settings.exposure_calibrations()
         calibs = {
             d.get("filter_band", ""): ExposureCalibration.from_dict(d)
-            for d in self.settings.exposure_calibrations()
-            if d.get("telescope") == telescope
+            for d in stored
+            if d.get("telescope") in wanted
         }
         if not calibs:
             QMessageBox.information(
                 self, "Suggest Exposures",
                 f"No exposure calibration stored for {telescope}.\n\n"
                 "Calibrate a plate-solved image from this telescope in the "
-                "VS Analysis panel first.",
+                "VS Analysis panel first. A calibration is filed under the image's "
+                "TELESCOP keyword; stored so far: "
+                f"{', '.join(sorted({d.get('telescope', '') for d in stored})) or 'none'}.",
             )
             return
 

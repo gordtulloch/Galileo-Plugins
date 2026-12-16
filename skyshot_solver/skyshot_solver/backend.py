@@ -114,18 +114,26 @@ def result_from_wcs(wcs_path: Path, frame: _Frame | None) -> SolveResult:
         else:
             cx, cy = crpix1, crpix2             # frame size unknown: the reference point is the best we have
         ra, dec = (float(v) for v in wcs.wcs_pix2world([[cx, cy]], 1)[0])
-        matrix = wcs.pixel_scale_matrix            # degrees per pixel, PC and CDELT combined
-        cd11, cd12, cd21, cd22 = (float(matrix[0][0]), float(matrix[0][1]), float(matrix[1][0]), float(matrix[1][1]))
-        near_centre = abs(cx - crpix1) < 1.0 and abs(cy - crpix2) < 1.0
+        cd11, cd12, cd21, cd22 = _cd_at(wcs, cx, cy, ra, dec)
         return SolveResult(
             success=True, ra_deg=ra % 360.0, dec_deg=dec,
             rotation_deg=math.degrees(math.atan2(cd12, cd22)),
             scale_arcsec_px=math.hypot(cd11, cd21) * 3600.0,
-            # The CD matrix is only offered when it is referenced to the centre (callers assume so).
-            cd=(cd11, cd12, cd21, cd22) if near_centre else None,
+            cd=(cd11, cd12, cd21, cd22),
         )
     except Exception as exc:  # noqa: BLE001 -- reported to the user as the failure reason
         return SolveResult(success=False, failure_reason=f"Could not read Skyshot's solution: {exc}")
+
+
+def _cd_at(wcs, x: float, y: float, ra: float, dec: float) -> tuple[float, float, float, float]:
+    """The CD matrix (degrees per pixel) of *wcs* about the FITS pixel (*x*, *y*), which lies at
+    (*ra*, *dec*): measured by stepping one pixel each way, so it holds wherever the reference is."""
+    steps = [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]
+    points = wcs.wcs_pix2world(steps, 1)
+    cos_dec = math.cos(math.radians(dec))
+    offsets = [(((p_ra - ra + 180.0) % 360.0 - 180.0) * cos_dec, p_dec - dec) for p_ra, p_dec in points]
+    (xp, xm, yp, ym) = offsets
+    return ((xp[0] - xm[0]) / 2.0, (yp[0] - ym[0]) / 2.0, (xp[1] - xm[1]) / 2.0, (yp[1] - ym[1]) / 2.0)
 
 
 def _json_reason(stdout: bytes) -> str:

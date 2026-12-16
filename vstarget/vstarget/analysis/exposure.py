@@ -1,4 +1,4 @@
-﻿# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2025-2026 Gord Tulloch
 
 """Exposure-time calculator (adapted from VSTarget analysis/exposure.py)."""
@@ -129,6 +129,105 @@ class ExposureCalibration:
     @classmethod
     def from_dict(cls, d: dict) -> ExposureCalibration:
         return cls(**{k: d[k] for k in cls.__dataclass_fields__ if k in d})
+
+
+_MATCH_TOLERANCE_PX = 5.0
+
+
+def fit_zeropoint(
+    catalog_mags: list[float], aperture_fluxes: list[float], exptime: float
+) -> tuple[float, float, int]:
+    """``(zeropoint, rms, n_used)``: the median of ``mag + 2.5 log10(flux / exptime)``."""
+    import numpy as np
+
+    if exptime <= 0:
+        raise ValueError(f"exposure time must be positive (got {exptime})")
+    zps = [
+        m + 2.5 * math.log10(f / exptime)
+        for m, f in zip(catalog_mags, aperture_fluxes, strict=True)
+        if f > 0
+    ]
+    if not zps:
+        raise ValueError("no comparison stars with positive flux")
+    rms = float(np.std(zps)) if len(zps) > 1 else 0.0
+    return float(np.median(zps)), rms, len(zps)
+
+
+def calibrate_from_image(
+    fits_path, comp_stars: list[dict] | None = None,
+    aperture_radius: float = 6.0, snr_threshold: float = 5.0,
+) -> ExposureCalibration:
+    """Measure an :class:`ExposureCalibration` from a plate-solved image (VST-AN-080).
+
+    Comparison magnitudes come from the AAVSO VSP chart for the field centre unless
+    *comp_stars* (``ra``/``dec`` in degrees, ``mag_<band>``) are given.
+    """
+    import asyncio
+    import datetime
+    from pathlib import Path
+
+    import numpy as np
+    import sep
+    from astropy.io import fits
+    from astropy.wcs import WCS
+    from photutils.aperture import CircularAperture, aperture_photometry
+
+    path = Path(fits_path)
+    with fits.open(str(path)) as hdul:
+        data = np.ascontiguousarray(hdul[0].data, dtype=np.float32)
+        header = hdul[0].header.copy()
+
+    wcs = WCS(header)
+    if not wcs.has_celestial:
+        raise ValueError("The image has no celestial WCS; plate-solve the session first.")
+    exptime = float(header.get("EXPTIME", 0) or header.get("EXPOSURE", 0) or 0)
+    if exptime <= 0:
+        raise ValueError("No EXPTIME or EXPOSURE in the FITS header.")
+    band = str(header.get("FILTER", "V")).strip() or "V"
+    telescope = normalize_telescope(str(header.get("TELESCOP", "")) or path.name)
+
+    if comp_stars is None:
+        from vstarget.analysis.runner import fetch_comparison_stars
+
+        ra, dec = wcs.all_pix2world(data.shape[1] / 2, data.shape[0] / 2, 0)
+        comp_stars, _ = asyncio.run(
+            fetch_comparison_stars({"ra": float(ra), "dec": float(dec)}, band)
+        )
+    if not comp_stars:
+        raise ValueError(f"No AAVSO comparison stars for this field in {band}.")
+
+    background = sep.Background(data)
+    back = background.back()
+    data_sub = data - back
+    sources = sep.extract(data_sub, snr_threshold * background.globalrms)
+
+    mags, positions, peaks = [], [], []
+    for comp in comp_stars:
+        px, py = (float(v) for v in wcs.all_world2pix(comp["ra"], comp["dec"], 0))
+        for src in sources:
+            if abs(src["x"] - px) < _MATCH_TOLERANCE_PX and abs(src["y"] - py) < _MATCH_TOLERANCE_PX:
+                mags.append(float(comp[f"mag_{band.lower()}"]))
+                positions.append((px, py))
+                peaks.append(float(src["peak"]))
+                break
+    if len(positions) < 3:
+        raise ValueError(f"Only {len(positions)} comparison star(s) were found in the image; 3 are needed.")
+
+    table = aperture_photometry(data_sub.astype(np.float64), CircularAperture(positions, r=aperture_radius))
+    fluxes = [float(v) for v in table["aperture_sum"]]
+    zeropoint, rms, used = fit_zeropoint(mags, fluxes, exptime)
+    return ExposureCalibration(
+        telescope=telescope,
+        filter_band=band,
+        zeropoint=zeropoint,
+        sky_rate=float(np.median(back)) / exptime,
+        peak_frac=float(np.median([p / f for p, f in zip(peaks, fluxes, strict=True) if f > 0])),
+        aperture_radius=aperture_radius,
+        n_stars=used,
+        zp_rms=rms,
+        source_image=path.name,
+        date=datetime.datetime.now().isoformat(timespec="seconds"),
+    )
 
 
 def normalize_telescope(name: str) -> str:

@@ -1,4 +1,4 @@
-﻿# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2025-2026 Gord Tulloch
 
 """Aperture photometry engine (adapted from VSTarget analysis/photometry.py)."""
@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +29,9 @@ class PhotometryResult:
     check_mag: float | None = None
     airmass: float | None = None
     notes: str = ""
+    # ``{auid: (target minus comparison instrumental magnitude, catalog magnitude)}``, which
+    # the colour transformation needs (VST-AN-070).
+    comps: dict = field(default_factory=dict)
 
 
 @dataclass

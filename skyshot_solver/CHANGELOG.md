@@ -6,6 +6,11 @@ All notable changes to this plugin are documented here ([Keep a Changelog](https
 
 ### Fixed
 
+- **The CD matrix is now reported for every solution,** measured at the image centre, not only when Skyshot's reference pixel happens to be there. VSTarget needs it to use Skyshot.
+
+
+### Fixed
+
 - Downloading the deep Skyshot index failed with an `OverflowError`. The download progress signal carried byte counts as a 32-bit C int, which overflows for files over 2 GiB; it now carries Python integers. No user-visible control changed, so no help or wiki update is needed.
 
 ## [0.1.1] - 2026-11-24

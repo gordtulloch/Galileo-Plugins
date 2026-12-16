@@ -130,6 +130,7 @@ async def test_tc_ast_010_nova_uploads_polls_and_reads_the_calibration(tmp_path,
         raise AssertionError(path)
 
     nova._request = fake
+    nova._job_wcs = lambda job_id: None     # no WCS to download: the calibration is used
     frame = tmp_path / "frame.fits"
     frame.write_bytes(b"x")
     result = await nova.solve(frame, (10.0, -20.0), SolverParams(fov_hint_deg=2.0, downsample=2))

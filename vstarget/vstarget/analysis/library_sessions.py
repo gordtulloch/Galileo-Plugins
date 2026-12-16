@@ -43,6 +43,11 @@ class LibrarySession:
     instrument: str
     exposure: str
     frame_count: int
+    frame_type: str = "Light Frame"
+    binning: str = ""
+    ccd_temp: int | str = ""
+    gain: str = ""
+    calibrated_count: int = 0
 
     @property
     def label(self) -> str:
@@ -111,7 +116,8 @@ def list_variable_star_sessions(target: str | None = None) -> list[LibrarySessio
 
     sessions: list[LibrarySession] = []
     for row in rows:
-        count = _light_frame_query(fitsFile, str(row.fitsSessionId)).count()
+        frames = _light_frame_query(fitsFile, str(row.fitsSessionId))
+        count = frames.count()
         if not count:
             continue
         key = (row.fitsSessionObjectName or "").strip().lower()
@@ -125,6 +131,10 @@ def list_variable_star_sessions(target: str | None = None) -> list[LibrarySessio
                 instrument=(row.fitsSessionImager or "").strip(),
                 exposure=(row.fitsSessionExposure or "").strip(),
                 frame_count=count,
+                binning=_binning(row.fitsSessionBinningX, row.fitsSessionBinningY),
+                ccd_temp=_whole_degrees(row.fitsSessionCCDTemp),
+                gain=str(row.fitsSessionGain or "").strip(),
+                calibrated_count=frames.where(fitsFile.fitsFileCalibrated == 1).count(),
             )
         )
     # Ordered here rather than in SQL, because the sort key is the designated
@@ -134,6 +144,52 @@ def list_variable_star_sessions(target: str | None = None) -> list[LibrarySessio
     sessions.reverse()
     sessions.sort(key=lambda s: s.target.lower())
     return sessions
+
+
+def list_light_sessions() -> list[LibrarySession]:
+    """Every library session holding light frames, newest first: where standard fields are picked."""
+    _, fitsSession, fitsFile = _models()
+    sessions = []
+    for row in fitsSession.select().order_by(fitsSession.fitsSessionDate.desc()):
+        count = _light_frame_query(fitsFile, str(row.fitsSessionId)).count()
+        if count:
+            sessions.append(LibrarySession(
+                session_id=str(row.fitsSessionId),
+                target=(row.fitsSessionObjectName or "").strip(),
+                date=str(row.fitsSessionDate or ""),
+                filter_band=(row.fitsSessionFilter or "").strip(),
+                telescope=(row.fitsSessionTelescope or "").strip(),
+                instrument=(row.fitsSessionImager or "").strip(),
+                exposure=(row.fitsSessionExposure or "").strip(),
+                frame_count=count,
+            ))
+    return sessions
+
+
+def _binning(x, y) -> str:
+    x, y = str(x or "").strip(), str(y or "").strip()
+    return f"{x}\u00d7{y}" if x and y else ""
+
+
+def _whole_degrees(value) -> int | str:
+    """The catalog's CCD temperature text as a whole number of degrees, or "" if it isn't one."""
+    try:
+        return round(float(str(value).strip()))
+    except (TypeError, ValueError, OverflowError):
+        return ""
+
+
+def delete_session_frames(session_id: str) -> int:
+    """Mark every light frame of *session_id* deleted and return how many were marked.
+
+    The same soft delete Library > Images does: the files stay on disk and *Show Deleted*
+    there brings them back into view.
+    """
+    _, _, fitsFile = _models()
+    ids = [r.fitsFileId for r in _light_frame_query(fitsFile, str(session_id))]
+    if not ids:
+        return 0
+    return fitsFile.update(fitsFileSoftDelete=True).where(fitsFile.fitsFileId.in_(ids)).execute()
 
 
 def _light_frame_query(fitsFile, session_id: str):

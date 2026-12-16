@@ -424,3 +424,20 @@ def test_tc_vst_100_create_session_adds_it_to_the_sessions_screen(tmp_path):
     finally:
         host.deleteLater()
         db.close()
+
+
+@pytest.mark.requirement("TC-VST-110")
+@pytest.mark.priority("MVP")
+def test_tc_vst_110_telescope_comes_from_the_selected_pier(monkeypatch):
+    """VST-110: The telescope is the selected Pier's, never a plugin setting."""
+    from types import SimpleNamespace
+
+    host = pytest.importorskip("vstarget.host")
+    monkeypatch.setattr(host, "context", None)
+    assert host.telescope_names() == [] and host.describe() == "No Pier selected"
+
+    pier = SimpleNamespace(name="North", telescopes=(SimpleNamespace(name="RC8"),))
+    monkeypatch.setattr(host, "context", SimpleNamespace(current_pier=lambda: pier))
+    assert host.telescope_names() == ["RC8"]
+    assert host.describe() == "Pier: North  |  Telescope: RC8"
+    assert not hasattr(pytest.importorskip("vstarget.settings").VstSettings, "telescope_name")

@@ -5,7 +5,11 @@ Plans variable-star observations from the AAVSO Target Tool. The left side lists
 
 ## Settings
 
-Opens the plugin settings: your AAVSO API key and the telescope location used to decide which targets are visible.
+Your AAVSO API key and observer code, the observing limits (minimum target altitude and the Sun altitude for dusk/dawn) and capture defaults. The telescope is the selected Pier's and the location is its Observatory's, both chosen in Galileo's top bar and shown in the status bar.
+
+## Sections
+
+Shows or hides the AAVSO observing sections. It starts hidden; the ticks still apply while it is.
 
 ## Submit Query
 
