@@ -6,6 +6,22 @@ All notable changes to this plugin are documented here ([Keep a Changelog](https
 
 ### Added
 
+- **A session made by Create Session is a VariableStar session,** and its stars are added to the variable-star targets, so their images appear in VS Analysis once captured, with no need to mark them in the Library. Needs a Galileo with session types.
+
+### Fixed
+
+- **Create Session no longer fails** with "'builtin_function_or_method' object has no attribute 'visible_sessions'". The session now appears on Planning > Sessions already saved, and a second one the same day is numbered "(2)".
+
+### Changed
+
+- **The Download button is now "Submit Query" and is a small button on the "Observable only" row,** under the Sections panel whose ticks it queries.
+- **Plate solve, Autofocus, Dither and Guiding are now tick-box columns in Observation Targets, set per target.** The collapsible "Session Options" section is gone; New Target Defaults, Preview Session and Create Session are always shown. Clicking a block column's heading sets it for every target and for those added later. A saved plan takes your previous choices.
+- **The session and results lists in VS Analysis are transparent too.**
+- **Both target tables are transparent,** so the background picture shows through, and the editable cells are white text on that background on the dark theme instead of pale text on a near-white tint.
+- **The "Variable Stars" menu item is now "VS Targets", listed above "VS Analysis"** in the Science menu, so planning comes before analysis. The order needs a Galileo that lists a plugin's panels in the order the plugin declares them; the new name needs the plugin reinstalled from its zip and Galileo restarted.
+
+### Added
+
 - **Inline help for both screens.** Variable Stars and VS Analysis now ship `help/science.VSTPlugin.md` and `help/science.VSTAnalysisPlugin.md`, so the **?** button and the per-control tooltips work and Galileo's help audit no longer lists their 40 controls as undocumented. The two target-order arrow buttons carry an explicit help key (their ▲/▼ text has none). Needs the plugin reinstalled from its zip and Galileo restarted.
 
 ### Fixed

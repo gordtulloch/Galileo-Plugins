@@ -94,9 +94,17 @@ CREATE TABLE IF NOT EXISTS plan_targets (
     script_filters   TEXT    NOT NULL DEFAULT 'V,B,I',
     script_counts    TEXT    NOT NULL DEFAULT '4,4,4',
     script_intervals TEXT    NOT NULL DEFAULT '30,30,30',
-    script_binning   TEXT    NOT NULL DEFAULT '1,1,1'
+    script_binning   TEXT    NOT NULL DEFAULT '1,1,1',
+    -- Per-target optional session blocks; NULL in a plan saved before they were per target
+    platesolve       INTEGER,
+    autofocus        INTEGER,
+    dither           INTEGER,
+    guiding          INTEGER
 );
 """
+
+
+_BLOCK_FIELDS = ("platesolve", "autofocus", "dither", "guiding")
 
 
 def default_plan_db_path() -> Path:
@@ -130,6 +138,10 @@ class PlanStore:
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.executescript(_PLAN_SCHEMA)
+        have = {row["name"] for row in self._conn.execute("PRAGMA table_info(plan_targets)")}
+        for field in _BLOCK_FIELDS:
+            if field not in have:
+                self._conn.execute(f"ALTER TABLE plan_targets ADD COLUMN {field} INTEGER")
 
     def close(self) -> None:
         # No imports here: this runs from __del__ at interpreter shutdown,
@@ -158,23 +170,26 @@ class PlanStore:
                     period, obs_cadence, obs_mode, obs_section,
                     aavso_filters, other_info, last_data_point,
                     priority, constellation, solar_conjunction,
-                    script_filters, script_counts, script_intervals, script_binning
+                    script_filters, script_counts, script_intervals, script_binning,
+                    platesolve, autofocus, dither, guiding
                 ) VALUES (
                     :sort_order, :star_name, :ra, :dec, :var_type,
                     :min_mag, :min_mag_band, :max_mag, :max_mag_band,
                     :period, :obs_cadence, :obs_mode, :obs_section,
                     :aavso_filters, :other_info, :last_data_point,
                     :priority, :constellation, :solar_conjunction,
-                    :script_filters, :script_counts, :script_intervals, :script_binning
+                    :script_filters, :script_counts, :script_intervals, :script_binning,
+                    :platesolve, :autofocus, :dither, :guiding
                 )
                 """,
                 [_plan_row(i, ot) for i, ot in enumerate(targets)],
             )
 
-    def load_plan(self) -> list:
-        """Every saved target, in its saved order."""
+    def load_plan(self, block_defaults: dict[str, bool] | None = None) -> list:
+        """Every saved target, in its saved order. *block_defaults* fills the block ticks of a
+        plan saved without them."""
         rows = self._conn.execute("SELECT * FROM plan_targets ORDER BY sort_order").fetchall()
-        return [_plan_target(r) for r in rows]
+        return [_plan_target(r, block_defaults or {}) for r in rows]
 
     def target_count(self) -> int:
         return self._conn.execute("SELECT COUNT(*) FROM plan_targets").fetchone()[0]
@@ -206,12 +221,13 @@ def _plan_row(sort_order: int, ot) -> dict:
         "script_counts": ot.script_counts,
         "script_intervals": ot.script_intervals,
         "script_binning": ot.script_binning,
+        **{field: int(getattr(ot, field)) for field in _BLOCK_FIELDS},
     }
 
 
-def _plan_target(row):
+def _plan_target(row, block_defaults: dict[str, bool]):
     from vstarget.planning.models import AAVSOTarget, ObservingTarget
-    return ObservingTarget(
+    ot = ObservingTarget(
         aavso=AAVSOTarget(
             star_name=row["star_name"],
             ra=row["ra"],
@@ -237,3 +253,7 @@ def _plan_target(row):
         script_intervals=row["script_intervals"],
         script_binning=row["script_binning"],
     )
+    for field in _BLOCK_FIELDS:
+        stored = row[field]
+        setattr(ot, field, block_defaults.get(field, getattr(ot, field)) if stored is None else bool(stored))
+    return ot

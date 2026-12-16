@@ -133,7 +133,7 @@ VSTarget registers two independent panels inside Galileo's **Science** section:
 
 | Panel | Nav level | Description |
 |-------|-----------|-------------|
-| Variable Stars | Primary | Download AAVSO targets, build observation plans, export ACP scripts |
+| VS Targets | Primary | Download AAVSO targets, build observation plans, export ACP scripts |
 | VS Analysis | Secondary | Photometry, transformation coefficients, AAVSO report export |
 
 ### What it does

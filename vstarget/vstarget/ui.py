@@ -49,6 +49,8 @@ def build_vst_analysis_page() -> object:
         QWidget,
     )
 
+    from vstarget.planning.table_models import TRANSPARENT_VIEW
+
     page = QWidget()
     page.setObjectName("VSTAnalysisPage")
     outer = QVBoxLayout(page)
@@ -75,6 +77,7 @@ def build_vst_analysis_page() -> object:
 
     session_tree = QTreeWidget()
     session_tree.setObjectName("VSTAnalysisSessionTree")
+    session_tree.setStyleSheet(TRANSPARENT_VIEW)
     session_tree.setColumnCount(6)
     session_tree.setHeaderLabels(
         ["Target / Session", "Date", "Filter", "Frames", "Telescope", "Exposure"]
@@ -137,6 +140,7 @@ def build_vst_analysis_page() -> object:
     outer.addWidget(results_label)
 
     results_table = QTableWidget(0, 5)
+    results_table.setStyleSheet(TRANSPARENT_VIEW)
     results_table.setHorizontalHeaderLabels(["Target", "JD", "Magnitude", "Uncertainty", "Filter"])
     results_table.horizontalHeader().setStretchLastSection(True)
     results_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)

@@ -48,6 +48,9 @@ from PySide6.QtWidgets import (
 
 from vstarget.planning.models import SECTION_CODES, ObservingTarget
 from vstarget.planning.table_models import (
+    TRANSPARENT_VIEW,
+    CheckCellDelegate,
+    EditableCellDelegate,
     TargetsModel,
     VariableFilterProxy,
     VariableListModel,
@@ -143,10 +146,6 @@ class VSTPlanningPage(QWidget):
         settings_btn.clicked.connect(self._open_settings)
         title_row.addWidget(settings_btn)
 
-        self._download_btn = QPushButton("⬇  Download")
-        self._download_btn.setToolTip("Fetch targets from the AAVSO Target Tool API")
-        self._download_btn.clicked.connect(self._download_targets)
-        title_row.addWidget(self._download_btn)
         layout.addLayout(title_row)
 
         layout.addWidget(self._build_sections_box())
@@ -204,6 +203,12 @@ class VSTPlanningPage(QWidget):
         )
         row.addWidget(self._hide_solar_cb)
         row.addStretch()
+
+        self._download_btn = QPushButton("Submit Query")
+        self._download_btn.setToolTip("Fetch targets from the AAVSO Target Tool API")
+        self._download_btn.clicked.connect(self._download_targets)
+        self._download_btn.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+        row.addWidget(self._download_btn)
         return row
 
     def _build_search_row(self) -> QHBoxLayout:
@@ -229,6 +234,7 @@ class VSTPlanningPage(QWidget):
         table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         table.setSortingEnabled(True)
         table.setAlternatingRowColors(True)
+        table.setStyleSheet(TRANSPARENT_VIEW)
         table.verticalHeader().setVisible(False)
         table.horizontalHeader().setStretchLastSection(True)
         table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -274,8 +280,10 @@ class VSTPlanningPage(QWidget):
 
         hint = QLabel(
             "✎  Click a row to select, then double-click or press F2 / type to edit "
-            "Filter · Count · Interval · Binning"
+            "Filter · Count · Interval · Binning. Click a box to add or drop a block; "
+            "click its column heading for all targets."
         )
+        hint.setWordWrap(True)
         hint.setStyleSheet("color: gray; font-size: 11px; padding: 1px 0;")
         layout.addWidget(hint)
 
@@ -283,7 +291,8 @@ class VSTPlanningPage(QWidget):
         self._tgt_summary_lbl.setStyleSheet("font-size: 12px; padding: 2px 0;")
         layout.addWidget(self._tgt_summary_lbl)
 
-        layout.addWidget(self._build_session_options())
+        layout.addWidget(self._build_defaults_box())
+        layout.addLayout(self._build_action_row())
         return panel
 
     def _build_target_toolbar(self) -> QHBoxLayout:
@@ -322,7 +331,12 @@ class VSTPlanningPage(QWidget):
         table.setSelectionBehavior(QAbstractItemView.SelectRows)
         table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         table.setAlternatingRowColors(True)
+        table.setStyleSheet(TRANSPARENT_VIEW)
         table.verticalHeader().setVisible(False)
+        for col in TargetsModel._EDITABLE:
+            table.setItemDelegateForColumn(col, EditableCellDelegate(table))
+        for col in TargetsModel.BLOCK_COLUMNS:
+            table.setItemDelegateForColumn(col, CheckCellDelegate(table))
         # Editable by double-click, F2, or simply typing
         table.setEditTriggers(
             QAbstractItemView.DoubleClicked
@@ -332,7 +346,7 @@ class VSTPlanningPage(QWidget):
         table.doubleClicked.connect(self._on_target_double_clicked)
 
         header = table.horizontalHeader()
-        header.setStretchLastSection(True)
+        header.setStretchLastSection(False)
         header.setSectionsClickable(True)
         header.setSortIndicatorShown(True)
         header.sectionClicked.connect(self._on_target_header_clicked)
@@ -348,68 +362,26 @@ class VSTPlanningPage(QWidget):
         delete_sc.setContext(Qt.WidgetShortcut)
         delete_sc.activated.connect(self._remove_selected_targets)
 
-        for col, width in [(0, 130), (1, 80), (2, 80), (3, 46), (4, 100), (5, 65), (6, 85)]:
+        for col, width in [(0, 100), (1, 72), (2, 76), (3, 46), (4, 58), (5, 60), (6, 90), (7, 70),
+                           (8, 76), (9, 74), (10, 52), (11, 58)]:
             table.setColumnWidth(col, width)
 
         self._tgt_table = table
         self._connect_plan_signals()
         return table
 
-    def _build_session_options(self) -> QWidget:
-        # Collapsed by default so the plan table gets the panel, as in the
-        # standalone planner; ticking the title reveals the options.
-        box = QGroupBox("Session Options")
-        box.setCheckable(True)
-        box.setChecked(False)
-        vbox = QVBoxLayout()
-
-        blocks_row = QHBoxLayout()
-        blocks_row.addWidget(QLabel("Blocks:"))
-        self._chk_platesolve = _option_cb(
-            "Plate solve", self.settings.block_platesolve,
-            "Plate-solve after slewing to each target",
-        )
-        self._chk_autofocus = _option_cb(
-            "Autofocus", self.settings.block_autofocus,
-            "Run an autofocus routine on each target before imaging",
-        )
-        self._chk_dither = _option_cb(
-            "Dither", self.settings.block_dither,
-            "Dither between each filter's exposures",
-        )
-        self._chk_guiding = _option_cb(
-            "Guiding", self.settings.block_guiding,
-            "Start guiding on each target and stop when its exposures finish",
-        )
-        for cb in (self._chk_platesolve, self._chk_autofocus,
-                   self._chk_dither, self._chk_guiding):
-            cb.toggled.connect(self._save_block_options)
-            blocks_row.addWidget(cb)
-        blocks_row.addStretch()
-        vbox.addLayout(blocks_row)
-
-        vbox.addWidget(self._build_defaults_box())
-
-        action_row = QHBoxLayout()
-        action_row.addStretch()
+    def _build_action_row(self) -> QHBoxLayout:
+        row = QHBoxLayout()
+        row.addStretch()
         preview_btn = QPushButton("📄 Preview Session")
         preview_btn.setToolTip("See the blocks this plan would create before creating them")
         preview_btn.clicked.connect(self._preview_session)
         create_btn = QPushButton("💾 Create Session")
         create_btn.setToolTip("Create a session for this plan on Planning > Sessions")
         create_btn.clicked.connect(self._create_session)
-        action_row.addWidget(preview_btn)
-        action_row.addWidget(create_btn)
-        vbox.addLayout(action_row)
-
-        body = QWidget()
-        body.setLayout(vbox)
-        body_layout = QVBoxLayout(box)
-        body_layout.setContentsMargins(0, 0, 0, 0)
-        body_layout.addWidget(body)
-        body.setVisible(False)
-        box.toggled.connect(body.setVisible)
-        return box
+        row.addWidget(preview_btn)
+        row.addWidget(create_btn)
+        return row
 
     def _build_defaults_box(self) -> QWidget:
         box = QGroupBox("New Target Defaults")
@@ -507,7 +479,7 @@ class VSTPlanningPage(QWidget):
         saved = []
         if self._store is not None:
             try:
-                saved = self._store.load_plan()
+                saved = self._store.load_plan(self._block_defaults())
             except Exception:
                 logger.exception("Could not restore the saved observation plan")
         self._loading_plan = True
@@ -550,11 +522,12 @@ class VSTPlanningPage(QWidget):
         self.settings.default_intervals = self._def_interval.text().strip()
         self.settings.default_binning = self._def_binning.text().strip()
 
-    def _save_block_options(self) -> None:
-        self.settings.block_platesolve = self._chk_platesolve.isChecked()
-        self.settings.block_autofocus = self._chk_autofocus.isChecked()
-        self.settings.block_dither = self._chk_dither.isChecked()
-        self.settings.block_guiding = self._chk_guiding.isChecked()
+    def _block_defaults(self) -> dict[str, bool]:
+        """Which block boxes a newly added target starts with."""
+        return {
+            name: getattr(self.settings, f"block_{name}")
+            for name in TargetsModel.BLOCK_COLUMNS.values()
+        }
 
     # -- Download ----------------------------------------------------------
 
@@ -578,7 +551,7 @@ class VSTPlanningPage(QWidget):
         from vstarget.planning.aavso_client import FetchTargetsThread
 
         self._download_btn.setEnabled(False)
-        self._download_btn.setText("⬇  Downloading…")
+        self._download_btn.setText("Submitting…")
         self._show_status("Connecting to AAVSO Target Tool API…")
 
         self._fetch_thread = FetchTargetsThread(
@@ -601,7 +574,7 @@ class VSTPlanningPage(QWidget):
     def _on_targets_downloaded(self, targets: list) -> None:
         self._var_model.set_targets(targets)
         self._download_btn.setEnabled(True)
-        self._download_btn.setText("⬇  Download")
+        self._download_btn.setText("Submit Query")
         self._update_count_label()
         self._show_status(
             f"Downloaded {len(targets)} targets  |  "
@@ -610,7 +583,7 @@ class VSTPlanningPage(QWidget):
 
     def _on_download_error(self, message: str) -> None:
         self._download_btn.setEnabled(True)
-        self._download_btn.setText("⬇  Download")
+        self._download_btn.setText("Submit Query")
         self._show_status("Download failed")
         QMessageBox.critical(self, "Download Error", message)
 
@@ -655,6 +628,7 @@ class VSTPlanningPage(QWidget):
             script_counts=self._def_count.text().strip() or self.settings.default_counts,
             script_intervals=self._def_interval.text().strip() or self.settings.default_intervals,
             script_binning=self._def_binning.text().strip() or self.settings.default_binning,
+            **self._block_defaults(),
         )
 
     def _add_selected_targets(self) -> None:
@@ -725,6 +699,8 @@ class VSTPlanningPage(QWidget):
 
     def _on_target_double_clicked(self, index: QModelIndex) -> None:
         """Double-clicking a read-only cell starts editing the Filter column instead."""
+        if index.column() in TargetsModel.BLOCK_COLUMNS:
+            return
         if not (index.flags() & Qt.ItemIsEditable):
             editable_idx = self._tgt_model.index(index.row(), min(TargetsModel._EDITABLE))
             self._tgt_table.setCurrentIndex(editable_idx)
@@ -751,7 +727,11 @@ class VSTPlanningPage(QWidget):
             self._show_status("Observation plan cleared")
 
     def _on_target_header_clicked(self, col: int) -> None:
-        """Toggle the sort direction and physically reorder the plan."""
+        """Toggle the sort direction and physically reorder the plan. A block column's
+        heading ticks or clears that block for every target instead."""
+        if col in TargetsModel.BLOCK_COLUMNS:
+            self._toggle_block_column(col)
+            return
         if self._tgt_sort_col == col:
             self._tgt_sort_order = (
                 Qt.DescendingOrder if self._tgt_sort_order == Qt.AscendingOrder
@@ -769,6 +749,20 @@ class VSTPlanningPage(QWidget):
             else "Z→A / high→low"
         )
         self._show_status(f"Sorted by {col_name} ({direction})")
+
+    def _toggle_block_column(self, col: int) -> None:
+        """Tick a block for every target, or clear it if all have it; new targets follow."""
+        name = TargetsModel.BLOCK_COLUMNS[col]
+        targets = self._tgt_model.get_targets()
+        if targets:
+            on = not all(getattr(ot, name) for ot in targets)
+        else:
+            on = not getattr(self.settings, f"block_{name}")
+        setattr(self.settings, f"block_{name}", on)
+        self._tgt_model.set_block_column(col, on)
+        self._show_status(
+            f"{TargetsModel.HEADERS[col]} {'on' if on else 'off'} for all targets, including new ones"
+        )
 
     def _move_target_up(self) -> None:
         rows = [idx.row() for idx in self._tgt_table.selectionModel().selectedRows()]
@@ -895,15 +889,6 @@ class VSTPlanningPage(QWidget):
 
     # -- Session creation ---------------------------------------------------
 
-    def _session_options(self):
-        from vstarget.planning.session_builder import SessionOptions
-        return SessionOptions(
-            platesolve=self._chk_platesolve.isChecked(),
-            autofocus=self._chk_autofocus.isChecked(),
-            dither=self._chk_dither.isChecked(),
-            guiding=self._chk_guiding.isChecked(),
-        )
-
     def _check_ready(self) -> bool:
         """True when there are targets and validation passes (or the user accepts it)."""
         from vstarget.planning.session_builder import validate_targets
@@ -933,7 +918,7 @@ class VSTPlanningPage(QWidget):
 
         if not self._check_ready():
             return
-        outline = describe(self._tgt_model.get_targets(), self._session_options())
+        outline = describe(self._tgt_model.get_targets())
         SessionPreviewDialog(outline, self._create_session, self).exec()
 
     def _create_session(self) -> None:
@@ -943,7 +928,7 @@ class VSTPlanningPage(QWidget):
             return
 
         try:
-            blocks = build_blocks(self._tgt_model.get_targets(), self._session_options())
+            blocks = build_blocks(self._tgt_model.get_targets())
         except Exception as exc:
             logger.exception("Could not build session blocks")
             QMessageBox.warning(self, "Create Session", f"Could not build the session:\n{exc}")
@@ -956,7 +941,7 @@ class VSTPlanningPage(QWidget):
 
         name = default_session_name()
         try:
-            where = self._add_session(name, blocks)
+            name, where = self._add_session(name, blocks)
         except Exception as exc:
             logger.exception("Could not create the session")
             QMessageBox.warning(self, "Create Session", f"Could not create the session:\n{exc}")
@@ -972,36 +957,42 @@ class VSTPlanningPage(QWidget):
             f"and {len(blocks)} block(s).\n\n{where}",
         )
 
-    def _add_session(self, name: str, blocks: list) -> str:
-        """Add the session to the live Sessions screen, or save it to disk.
+    def _add_session(self, name: str, blocks: list) -> tuple[str, str]:
+        """Add the session to the live Sessions screen and keep it there.
 
-        Returns a short human-readable note on where the session ended up.
+        Returns the name it was given and a short note on where it ended up.
         """
+        from galileo.ui.sessions import SessionRegion, SessionType
+
         sessions_page = self._find_sessions_page()
 
         if sessions_page is not None:
             # Create through the host's own entry point so the new region gets
             # the active Pier and that Pier's scheduler, then append the rest
             # of the blocks to the Target block it starts with.
+            sessions_page.reload()     # the Pier may have changed since it was last shown
             first = blocks[0]
             sessions_page.create_session_for_target(first.name, first.ra_deg, first.dec_deg)
-            region = sessions_page.screen.visible_sessions[-1]
-            region.name = name
+            region = sessions_page.sessions_screen.visible_sessions[-1]
             for block in blocks[1:]:
                 region.insert_block(block)
-            region.save()
+            where = "It is now on Planning > Sessions."
+        else:
+            region = SessionRegion(name=name)
+            for block in blocks:
+                region.insert_block(block)
+            where = "Saved; it appears on Planning > Sessions when Galileo next starts."
+
+        # Saving a variable-star session lists its stars for VS Analysis (SES-370).
+        region.session_type = SessionType.VARIABLE_STAR
+        unique, number = name, 1
+        while region.saved_name_taken(unique):
+            number += 1
+            unique = f"{name} ({number})"
+        region.save(unique)
+        if sessions_page is not None:
             sessions_page.reload()
-            return "It is now on Planning > Sessions."
-
-        # No host window to attach to (standalone use): persist it so the
-        # Sessions screen picks it up.
-        from galileo.ui.sessions import SessionRegion
-
-        region = SessionRegion(name=name)
-        for block in blocks:
-            region.insert_block(block)
-        region.save()
-        return f"Saved to {region._store_path()}"
+        return unique, where
 
     def _find_sessions_page(self):
         """The host application's Sessions page, if this panel is inside one."""
@@ -1062,6 +1053,7 @@ class VSTPlanningPage(QWidget):
 
 # --- Small widget helpers ---------------------------------------------------
 
+
 def _bold(label: QLabel) -> QLabel:
     font = label.font()
     font.setBold(True)
@@ -1078,10 +1070,3 @@ def _link_button(text: str, on_click) -> QPushButton:
     )
     btn.clicked.connect(on_click)
     return btn
-
-
-def _option_cb(text: str, checked: bool, tooltip: str) -> QCheckBox:
-    cb = QCheckBox(text)
-    cb.setChecked(checked)
-    cb.setToolTip(tooltip)
-    return cb

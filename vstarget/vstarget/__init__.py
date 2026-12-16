@@ -28,7 +28,7 @@ class VSTPlugin(PluginBase):
     version = "1.0.1"
     api_version = "1"
     panel_level = "science"
-    panel_label = "Variable Stars"
+    panel_label = "VS Targets"
 
     def activate(self, ctx) -> None:
         pass
