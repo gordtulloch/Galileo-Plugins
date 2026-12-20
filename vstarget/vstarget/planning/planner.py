@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 
 class VariableStarPlanner:
-    """Manages AAVSO target download, observation plans, and ACP script export (VST-010 … VST-090)."""
+    """Manages AAVSO target download, observation plans (VST-010 … VST-090)."""
 
     def __init__(self) -> None:
         from vstarget.planning.aavso_client import AavsoTargetToolClient
@@ -98,12 +98,6 @@ class VariableStarPlanner:
     def set_persistence(self, path: Path | str) -> None:
         from vstarget.planning.database import PlanDatabase
         self._db = PlanDatabase(path)
-
-    # --- Script export (VST-060) -----------------------------------------
-
-    def export_acp_script(self, plans: list, output_path: Path | str) -> None:
-        from vstarget.planning.script_exporter import export_acp_script
-        export_acp_script(plans, output_path)
 
     # --- Simbad fallback (VST-080) ----------------------------------------
 

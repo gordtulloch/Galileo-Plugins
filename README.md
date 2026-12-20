@@ -133,7 +133,7 @@ VSTarget registers two independent panels inside Galileo's **Science** section:
 
 | Panel | Nav level | Description |
 |-------|-----------|-------------|
-| Variable Stars | Primary | Download AAVSO targets, build observation plans, export ACP scripts |
+| Variable Stars | Primary | Download AAVSO targets, build observation plans, create Galileo Sessions |
 | VS Analysis | Secondary | Photometry, transformation coefficients, AAVSO report export |
 
 ### What it does
@@ -144,7 +144,7 @@ VSTarget registers two independent panels inside Galileo's **Science** section:
 - **Sort and filter** — sort by priority, magnitude range, or type; filter to targets observable tonight from your configured site (`VST-020`, `VST-030`).
 - **Import from file** — load targets from a CSV export (`VST-040`).
 - **Build observation plans** — per-filter exposure plans (`filter`, `count`, `exposure_s`, `interval_s`, `binning`) for any target (`VST-050`).
-- **Export ACP script** — write an iTelescope ACP `.txt` observing script, targets sorted by RA (`VST-060`).
+- **Create a Session** — turn the plan into a Galileo Session, targets in RA order; this is the main use of the panel (`VST-100`).
 - **Persist plans** — save and reload observation plans as JSON (`VST-070`).
 - **Simbad fallback** — resolve any target name to coordinates via CDS Simbad (`VST-080`).
 - **Submit to scheduler** — push a plan into Galileo's multi-night scheduler as a `SchedulerJob` (`VST-090`).
@@ -177,7 +177,7 @@ vstarget/
 │   │   ├── planner.py           VariableStarPlanner (central planning service)
 │   │   ├── aavso_client.py      AAVSO Target Tool API client
 │   │   ├── simbad_client.py     CDS Simbad resolver
-│   │   ├── script_exporter.py   ACP script writer
+│   │   ├── session_builder.py   Builds a Galileo Session from a plan
 │   │   └── database.py          JSON plan persistence
 │   └── analysis/
 │       ├── __init__.py          VariableStarAnalysis (pipeline coordinator)

@@ -193,7 +193,7 @@ class AAVSOTarget:
 @dataclass
 class ObservingTarget:
     """An AAVSO target added to the observation plan, with the per-target capture
-    parameters that become its session Image blocks (VST-050, VST-060).
+    parameters that become its session Image blocks (VST-050, VST-100).
 
     The four parameter strings are parallel comma-separated lists — one value
     per filter — exactly as the Observation Targets table edits them.

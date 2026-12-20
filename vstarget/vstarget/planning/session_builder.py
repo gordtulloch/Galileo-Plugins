@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2025-2026 Gord Tulloch
 
-"""Turns an observation plan into a Galileo session (VST-060, SES-120, SES-160).
+"""Turns an observation plan into a Galileo session (VST-100, SES-120, SES-160).
 
 The standalone VSTarget application ended at an iTelescope/ACP ``.txt`` script.
 As a Galileo plugin there is no script to write: the plan becomes a session on

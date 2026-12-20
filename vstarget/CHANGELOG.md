@@ -4,6 +4,10 @@ All notable changes to this plugin are documented here ([Keep a Changelog](https
 
 ## [Unreleased]
 
+### Removed
+
+- **ACP observing-script export (`VST-060`).** The planning panel creates a Galileo Session (`VST-100`), which is its main use; `export_acp_script` and `script_exporter.py`, which no screen used, are gone. Nothing on screen changes.
+
 ### Added
 
 - **Inline help for both screens.** Variable Stars and VS Analysis now ship `help/science.VSTPlugin.md` and `help/science.VSTAnalysisPlugin.md`, so the **?** button and the per-control tooltips work and Galileo's help audit no longer lists their 40 controls as undocumented. The two target-order arrow buttons carry an explicit help key (their ▲/▼ text has none). Needs the plugin reinstalled from its zip and Galileo restarted.

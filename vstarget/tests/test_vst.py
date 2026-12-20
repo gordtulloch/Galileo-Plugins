@@ -211,32 +211,6 @@ def test_tc_vst_050_observation_plan_editor(vst_planner):
 
 
 # ---------------------------------------------------------------------------
-# TC-VST-060
-# ---------------------------------------------------------------------------
-
-@pytest.mark.requirement("TC-VST-060")
-@pytest.mark.priority("MVP")
-def test_tc_vst_060_generate_acp_observing_script(vst_planner, tmp_path):
-    """VST-060: Generate an ACP-compatible observing script with targets ordered by right ascension."""
-    vst_mod = pytest.importorskip("vstarget.planning")
-    plans = [
-        vst_mod.ObservationPlan(target_name="Mira", ra_deg=34.8),
-        vst_mod.ObservationPlan(target_name="R Leo", ra_deg=154.0),
-    ]
-
-    script_path = tmp_path / "obs_plan.acp"
-    vst_planner.export_acp_script(plans, output_path=script_path)
-    assert script_path.exists()
-
-    content = script_path.read_text()
-    # ACP scripts start with #TARGET
-    assert "#TARGET" in content or "Mira" in content
-    mira_pos = content.find("Mira")
-    rleo_pos = content.find("R Leo")
-    assert mira_pos < rleo_pos, "Targets must be ordered by RA (Mira RA < R Leo RA)"
-
-
-# ---------------------------------------------------------------------------
 # TC-VST-070
 # ---------------------------------------------------------------------------
 

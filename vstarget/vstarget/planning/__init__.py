@@ -17,7 +17,6 @@ from vstarget.planning.models import (
     TransformationCoefficients,
 )
 from vstarget.planning.planner import VariableStarPlanner
-from vstarget.planning.script_exporter import export_acp_script
 from vstarget.planning.simbad_client import SimbadClient
 from vstarget.planning.vsp_client import AavsoVspClient, ComparisonStarChart
 
@@ -37,5 +36,4 @@ __all__ = [
     "SimbadClient",
     "TransformationCoefficients",
     "VariableStarPlanner",
-    "export_acp_script",
 ]

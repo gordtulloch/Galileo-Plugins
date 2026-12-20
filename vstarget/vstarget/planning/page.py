@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2025-2026 Gord Tulloch
 
-"""The Variable Star Planning panel (VST-010 … VST-060, VST-090).
+"""The Variable Star Planning panel (VST-010 … VST-050, VST-090, VST-100).
 
 Restores the standalone VSTarget application's planner window as a Galileo
 plugin panel: the AAVSO Variable List on the left, the Observation Targets plan

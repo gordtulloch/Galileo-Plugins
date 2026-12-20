@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2025-2026 Gord Tulloch
 
-"""Qt item models behind the planning panel's two tables (VST-010 … VST-060).
+"""Qt item models behind the planning panel's two tables (VST-010 … VST-050).
 
 ``VariableListModel`` + ``VariableFilterProxy`` drive the read-only AAVSO
 Variable List on the left; ``TargetsModel`` drives the editable Observation
