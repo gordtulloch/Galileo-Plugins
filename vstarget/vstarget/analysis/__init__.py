@@ -1,4 +1,4 @@
-﻿# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2025-2026 Gord Tulloch
 
 """Full variable-star analysis service (VST-AN-020 … VST-AN-100)."""
@@ -107,6 +107,8 @@ class VariableStarAnalysis:
                 data = hdul[0].data.astype(np.float64)
                 hdr = hdul[0].header
                 wcs = WCS(hdr)
+            if not wcs.has_celestial:
+                raise ValueError(f"{image_path} is not plate-solved")
 
             # Convert target RA/Dec to pixel
             target_ra = target.get("ra", target.get("ra_deg", 0))
@@ -119,7 +121,7 @@ class VariableStarAnalysis:
 
             target_flux, target_err = self._photometry.measure_star(data, float(px), float(py))
 
-            comp_fluxes, comp_mags = [], []
+            comp_fluxes, comp_mags, comps = [], [], {}
             for comp in self._comparison_stars:
                 try:
                     cx, cy = wcs.all_world2pix(comp["ra"], comp["dec"], 0)
@@ -127,8 +129,12 @@ class VariableStarAnalysis:
                     logger.debug("Skipping comparison star with unusable WCS projection: %r", comp, exc_info=True)
                     continue
                 f, _ = self._photometry.measure_star(data, float(cx), float(cy))
+                if f <= 0:  # off the frame, or lost in the sky
+                    continue
                 comp_fluxes.append(f)
                 comp_mags.append(float(comp[f"mag_{filter_band.lower()}"]))
+                if comp.get("auid") and target_flux > 0:
+                    comps[comp["auid"]] = (float(-2.5 * np.log10(target_flux / f)), comp_mags[-1])
 
             mag, uncertainty = self._photometry.differential_magnitude(
                 target_flux, comp_fluxes, comp_mags
@@ -137,7 +143,7 @@ class VariableStarAnalysis:
             import datetime
 
             from astropy.time import Time
-            jd = float(Time(hdr.get("DATE-OBS", "2026-01-01"), format="isot").jd)
+            jd = float(Time(hdr.get("DATE-AVG") or hdr.get("DATE-OBS", "2026-01-01"), format="isot").jd)
 
             return PhotometryResult(
                 target=target.get("name", ""),
@@ -149,6 +155,7 @@ class VariableStarAnalysis:
                 # the report names ENSEMBLE rather than the first comp star.
                 comp_star="ENSEMBLE" if self._comparison_stars else "",
                 chart_id=self._comparison_chart_id,
+                comps=comps,
             )
         except Exception as exc:
             logger.exception("Photometry failed: %s", exc)
@@ -164,13 +171,12 @@ class VariableStarAnalysis:
     # --- Transformation coefficients (VST-AN-060, VST-AN-070) ----------
 
     async def compute_transformation_coefficients(self, observations: list):
-        from vstarget.analysis.transform_generator import (
-            compute_transformation_coefficients,
-        )
-        return compute_transformation_coefficients(observations)
+        """Fit every transform from stars carrying catalog and instrumental magnitudes."""
+        from vstarget.analysis.transform_generator import compute_transforms
+        return compute_transforms(observations)
 
     def apply_transformation(self, results):
-        """Apply the stored coefficients to *results* — the same-epoch, same-target measurements
+        """Apply the stored coefficients to *results* — the same-night, same-target measurements
         across filters (one ``PhotometryResult`` per filter), not one filter in isolation."""
         from vstarget.analysis.transform_apply import apply_transformation
-        return apply_transformation(results, self._transformation_coefficients)
+        return apply_transformation(results, self._transformation_coefficients or {})

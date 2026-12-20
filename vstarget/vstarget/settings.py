@@ -25,8 +25,6 @@ _APP = "VSTarget"
 _LEGACY_ORG = "AAVSO"
 _LEGACY_APP = "VSTarget"
 
-_DEFAULT_TELESCOPE = "T5 – New Mexico Skies (Mayhill, NM)"
-
 
 class VstSettings:
     """Typed accessors over the plugin's ``QSettings`` store."""
@@ -91,31 +89,7 @@ class VstSettings:
     def selected_sections(self, v: list[str]) -> None:
         self._s.setValue("api/sections", v)
 
-    # --- Telescope / site ------------------------------------------------
-
-    @property
-    def telescope_name(self) -> str:
-        return self._value("telescope/name", _DEFAULT_TELESCOPE)
-
-    @telescope_name.setter
-    def telescope_name(self, v: str) -> None:
-        self._s.setValue("telescope/name", v)
-
-    @property
-    def latitude(self) -> float:
-        return float(self._value("telescope/latitude", 32.9025))
-
-    @latitude.setter
-    def latitude(self, v: float) -> None:
-        self._s.setValue("telescope/latitude", float(v))
-
-    @property
-    def longitude(self) -> float:
-        return float(self._value("telescope/longitude", -105.5319))
-
-    @longitude.setter
-    def longitude(self, v: float) -> None:
-        self._s.setValue("telescope/longitude", float(v))
+    # --- Observing limits (telescope and location come from Galileo) -----
 
     @property
     def target_altitude(self) -> float:
@@ -190,14 +164,6 @@ class VstSettings:
     @block_autofocus.setter
     def block_autofocus(self, v: bool) -> None:
         self._s.setValue("session/autofocus", bool(v))
-
-    @property
-    def block_dither(self) -> bool:
-        return self._value("session/dither", False, type=bool)
-
-    @block_dither.setter
-    def block_dither(self, v: bool) -> None:
-        self._s.setValue("session/dither", bool(v))
 
     @property
     def block_guiding(self) -> bool:

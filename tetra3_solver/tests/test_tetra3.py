@@ -164,3 +164,21 @@ def test_tc_t3s_050_plan_download_and_build(tmp_path, monkeypatch):
     database.build_databases([plan], lambda *a: events.append(a), folder=tmp_path)
     assert ("built", 0, str(plan.path)) in events
     assert plan.path.read_bytes() == b"db" and not database.partial_path(plan).exists()
+
+
+def test_tc_t3s_010_orientation_comes_from_the_matched_stars():
+    """T3S-010: the CD matrix is fitted to the matched stars, so a mirrored image is told apart."""
+    from astropy.wcs import WCS
+
+    from tetra3_solver.backend import cd_from_matches
+
+    for cd in ((-5e-4, 1e-4, 1e-4, 5e-4), (5e-4, -1e-4, 1e-4, 5e-4)):     # normal and mirrored
+        wcs = WCS(naxis=2)
+        wcs.wcs.ctype, wcs.wcs.crval, wcs.wcs.crpix = ["RA---TAN", "DEC--TAN"], [150.0, 40.0], [500.5, 400.5]
+        wcs.wcs.cd = [[cd[0], cd[1]], [cd[2], cd[3]]]
+        xy = [(10.0, 20.0), (900.0, 50.0), (300.0, 700.0), (640.0, 410.0)]       # from the image corner
+        sky = wcs.wcs_pix2world([(x + 0.5, y + 0.5) for x, y in xy], 1)
+        solution = {"RA": 150.0, "Dec": 40.0, "matched_stars": [(r, d, 8.0) for r, d in sky],
+                    "matched_centroids": [(y, x) for x, y in xy]}
+        assert cd_from_matches(solution, 1000, 800) == pytest.approx(cd, rel=1e-6)
+    assert cd_from_matches({"RA": 0.0, "Dec": 0.0}, 10, 10) is None

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from galileo.core.compute import run_cpu
@@ -30,6 +31,7 @@ def _stack_sync(frames: list[Path], output_path: Path) -> Path:
 
     # Load all frames
     data_list = []
+    times = []
     ref_hdr = None
     for p in frames:
         with fits.open(str(p)) as hdul:
@@ -37,6 +39,7 @@ def _stack_sync(frames: list[Path], output_path: Path) -> Path:
             if ref_hdr is None:
                 ref_hdr = hdul[0].header.copy()
             data_list.append(data)
+            times.append(str(hdul[0].header.get("DATE-OBS") or "").strip())
 
     if len(data_list) == 1:
         stacked = data_list[0]
@@ -55,6 +58,23 @@ def _stack_sync(frames: list[Path], output_path: Path) -> Path:
         except ImportError:
             stacked = np.mean(data_list, axis=0).astype(np.float32)
 
+    # DATE-OBS stays the first frame's, which is how a stack is matched to its session;
+    # photometry takes the time from DATE-AVG, the mean of the frames'.
+    ref_hdr["NCOMBINE"] = (len(data_list), "Frames averaged")
+    average = _mean_time(times)
+    if average:
+        ref_hdr["DATE-AVG"] = (average, "Mean DATE-OBS of the stacked frames")
+
     output_path.parent.mkdir(parents=True, exist_ok=True)
     fits.PrimaryHDU(stacked, header=ref_hdr).writeto(str(output_path), overwrite=True)
     return output_path
+
+
+def _mean_time(times: list[str]) -> str:
+    """The mean of the ISO times in *times*, or "" if any is missing or unreadable."""
+    try:
+        stamps = [datetime.fromisoformat(t.rstrip("Z")) for t in times]
+    except ValueError:
+        return ""
+    mean = stamps[0] + sum((s - stamps[0] for s in stamps), timedelta()) / len(stamps)
+    return mean.isoformat(timespec="milliseconds")

@@ -297,10 +297,7 @@ def test_tc_vst_100_build_session_from_observation_plan():
         target("Mira", 34.8, "V", "3", "20", "2"),
     ]
 
-    blocks = builder.build_blocks(
-        targets, builder.SessionOptions(platesolve=True, autofocus=False,
-                                        dither=False, guiding=False)
-    )
+    blocks = builder.build_blocks(targets)
 
     target_blocks = [b for b in blocks if isinstance(b, TargetBlock)]
     assert [b.name for b in target_blocks] == ["Mira", "R Leo"], "Targets must be RA-ordered"
@@ -323,11 +320,98 @@ def test_tc_vst_100_build_session_from_observation_plan():
     ]
     assert isinstance(blocks[4], PlateSolveBlock)
 
-    # Optional blocks are off unless asked for.
-    plain = builder.build_blocks(targets, builder.SessionOptions(platesolve=False))
-    assert not any(isinstance(b, PlateSolveBlock) for b in plain)
+    # Optional blocks follow each target's own ticks.
+    targets[0].platesolve = False   # R Leo
+    targets[1].guiding = True       # Mira
+    assert [type(b).__name__ for b in builder.build_blocks(targets)] == [
+        "TargetBlock", "PlateSolveBlock", "GuideStartBlock", "ImageBlock", "GuideStopBlock",
+        "TargetBlock", "ImageBlock", "ImageBlock",
+    ]
 
     # A ragged plan is reported rather than silently mis-zipped.
     ragged = [target("T CrB", 239.9, "V,B", "4", "15,15", "1,1")]
     assert builder.validate_targets(ragged), "Mismatched parameter counts must warn"
     assert not builder.validate_targets(targets)
+
+
+@pytest.mark.requirement("TC-VST-100")
+@pytest.mark.priority("MVP")
+def test_tc_vst_100_block_ticks_are_saved_with_the_plan(tmp_path):
+    """VST-100: each target's optional blocks survive a restart, and a plan saved without them
+    takes the defaults given."""
+    database = pytest.importorskip("vstarget.planning.database")
+    models = pytest.importorskip("vstarget.planning.models")
+    path = tmp_path / "plan.db"
+    store = database.PlanStore(path)
+    store.save_plan([models.ObservingTarget(
+        aavso=models.AAVSOTarget(star_name="Mira", ra=34.8, dec=-3.0), platesolve=False, autofocus=True,
+    )])
+    saved = store.load_plan({"platesolve": True})[0]
+    assert (saved.platesolve, saved.autofocus, saved.guiding) == (False, True, False)
+
+    with store._conn:
+        store._conn.execute("UPDATE plan_targets SET platesolve = NULL, autofocus = NULL")
+    old = store.load_plan({"platesolve": False, "autofocus": True})[0]
+    assert (old.platesolve, old.autofocus) == (False, True)
+    store.close()
+
+
+@pytest.mark.requirement("TC-VST-100")
+@pytest.mark.priority("MVP")
+def test_tc_vst_100_create_session_adds_it_to_the_sessions_screen(tmp_path):
+    """VST-100: Create Session puts the plan on the host's real Sessions page and keeps it, and a
+    second one the same day gets its own name."""
+    pytest.importorskip("galileo.ui.sessions")
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6 import QtWidgets
+
+    from galileo.library.database import db, init_db
+    from galileo.ui.sessions import SessionsPageWidget
+    from vstarget.planning import session_builder
+    from vstarget.planning.models import AAVSOTarget, ObservingTarget
+    from vstarget.planning.page import VSTPlanningPage
+
+    _app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    init_db(tmp_path / "galileo.db")
+    host = QtWidgets.QWidget()
+    try:
+        sessions = SessionsPageWidget(host)
+        sessions.setParent(host)
+        panel = VSTPlanningPage.__new__(VSTPlanningPage)
+        panel._find_sessions_page = lambda: sessions
+        blocks = session_builder.build_blocks(
+            [ObservingTarget(aavso=AAVSOTarget(star_name="Mira", ra=34.8, dec=-3.0))])
+
+        first, _ = panel._add_session("Variable Stars 2026-12-16", blocks)
+        second, _ = panel._add_session("Variable Stars 2026-12-16", blocks)
+
+        regions = sessions.sessions_screen.visible_sessions
+        assert [r.name for r in regions] == [first, second]
+        assert second == "Variable Stars 2026-12-16 (2)"
+        assert all(r.is_saved and len(r.blocks) == len(blocks) for r in regions)
+        from galileo.library.models import VariableStars
+
+        assert [r.session_type for r in regions] == ["VariableStar", "VariableStar"]
+        assert [v.target_name for v in VariableStars.select()] == ["Mira"]
+    finally:
+        host.deleteLater()
+        db.close()
+
+
+@pytest.mark.requirement("TC-VST-110")
+@pytest.mark.priority("MVP")
+def test_tc_vst_110_telescope_comes_from_the_selected_pier(monkeypatch):
+    """VST-110: The telescope is the selected Pier's, never a plugin setting."""
+    from types import SimpleNamespace
+
+    host = pytest.importorskip("vstarget.host")
+    monkeypatch.setattr(host, "context", None)
+    assert host.telescope_names() == [] and host.describe() == "No Pier selected"
+
+    pier = SimpleNamespace(name="North", telescopes=(SimpleNamespace(name="RC8"),))
+    monkeypatch.setattr(host, "context", SimpleNamespace(current_pier=lambda: pier))
+    assert host.telescope_names() == ["RC8"]
+    assert host.describe() == "Pier: North  |  Telescope: RC8"
+    assert not hasattr(pytest.importorskip("vstarget.settings").VstSettings, "telescope_name")

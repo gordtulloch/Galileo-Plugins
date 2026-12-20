@@ -10,6 +10,41 @@ All notable changes to this plugin are documented here ([Keep a Changelog](https
 
 ### Added
 
+- **Choose the plate solver.** The gear (⚙) on the VSTarget tile under Options > Plugins selects ASTAP or any installed solver plugin for VS Analysis. tetra3, Skyshot and astrometry.net also need their plugins reinstalled from the new zips. Needs the plugin reinstalled and Galileo restarted.
+
+### Changed
+
+- **VS Analysis shows which sessions are done.** A **Processed** light turns yellow once a session is analyzed, or green if it was transformed; **Show Processed?** hides or lists those, and a box heading the first column ticks every listed session. The Gain column is gone. Needs the plugin reinstalled and Galileo restarted.
+- **Plate Solve works on one image per session:** the stack when there are several frames (made automatically if needed), otherwise the only frame. Analyze and Calibrate Exposure measure that same image, so Analyze now gives one magnitude per session, timed at the mean of the stacked frames. Needs the plugin reinstalled and Galileo restarted.
+- **New Science > Transforms screen: the Transformation Coefficient Generator.** Choose a standard field and a library session of it for each filter, calculate, reject outlier stars on the graph, and save for the selected Pier. **Transform** on VS Analysis now appears only when the Pier has saved transforms, uses them without asking, and calculates the way the standalone VSTarget did. The table and graph each say what they are for, and the graph is see-through like the table. Needs the plugin reinstalled from its zip and Galileo restarted.
+- **The telescope and location now come from the Pier and Observatory selected in Galileo.** VSTarget's own telescope presets, latitude and longitude are gone; minimum altitude and Sun altitude stay, under Settings > Limits. **Suggest Exposures** looks for a calibration filed under the Pier's optical tube name. Needs a Galileo with `PluginContext.current_pier()`, the plugin reinstalled from its zip and Galileo restarted.
+- **VS Targets opens with its Sections panel collapsed,** giving the target list more room. Click **Sections** to show it; the ticks apply either way. Needs the plugin reinstalled from its zip and Galileo restarted.
+- **VS Analysis now looks and works like VSTarget's image display, one row per session.** Columns: Object, WCS and Stacked (green or red lights), Type, Filter, Frames, Exp (s), Binning, UT, Telescope, Instrument, Calibrated, CCD Temp (whole degrees), Gain. Tick sessions (Select All, Clear) and use Stack, Delete, Header, Plate Solve, Analyze, Transform or Calibrate Exposure on the whole session. "Run Photometry" is now **Analyze**. Stacking turns the light green without a window listing files. Double-click a green Stacked light to open the stack. Delete hides frames in the library and leaves the files on disk. Needs the plugin reinstalled from its zip and Galileo restarted.
+
+### Fixed
+
+- **No more "Internal C++ object (TaskThread) already deleted" error when quitting Galileo.** VS Analysis (and Transforms) no longer touch a background thread that Qt has already destroyed with its screen. Needs the plugin reinstalled from its zip and Galileo restarted.
+- **Analyze now produces real magnitudes.** The screen never downloaded AAVSO comparison stars, so every frame came out as 99. It now fetches them for each session (looking the star up in Simbad if it is not in your plan), and reports frames it cannot measure, including unsolved ones, instead of listing 99.
+
+### Added
+
+- **A session made by Create Session is a VariableStar session,** and its stars are added to the variable-star targets, so their images appear in VS Analysis once captured, with no need to mark them in the Library. Needs a Galileo with session types.
+
+### Fixed
+
+- **Create Session no longer fails** with "'builtin_function_or_method' object has no attribute 'visible_sessions'". The session now appears on Planning > Sessions already saved, and a second one the same day is numbered "(2)".
+
+### Changed
+
+- **The Download button is now "Submit Query" and is a small button on the "Observable only" row,** under the Sections panel whose ticks it queries.
+- **Dither is no longer offered;** sessions made by Create Session have no Dither blocks, including from plans saved with it ticked. Needs the plugin reinstalled from its zip and Galileo restarted.
+- **Plate solve, Autofocus and Guiding are now tick-box columns in Observation Targets, set per target.** The collapsible "Session Options" section is gone; New Target Defaults, Preview Session and Create Session are always shown. Clicking a block column's heading sets it for every target and for those added later. A saved plan takes your previous choices.
+- **The session and results lists in VS Analysis are transparent too.**
+- **Both target tables are transparent,** so the background picture shows through, and the editable cells are white text on that background on the dark theme instead of pale text on a near-white tint.
+- **The "Variable Stars" menu item is now "VS Targets", listed above "VS Analysis"** in the Science menu, so planning comes before analysis. The order needs a Galileo that lists a plugin's panels in the order the plugin declares them; the new name needs the plugin reinstalled from its zip and Galileo restarted.
+
+### Added
+
 - **Inline help for both screens.** Variable Stars and VS Analysis now ship `help/science.VSTPlugin.md` and `help/science.VSTAnalysisPlugin.md`, so the **?** button and the per-control tooltips work and Galileo's help audit no longer lists their 40 controls as undocumented. The two target-order arrow buttons carry an explicit help key (their ▲/▼ text has none). Needs the plugin reinstalled from its zip and Galileo restarted.
 
 ### Fixed

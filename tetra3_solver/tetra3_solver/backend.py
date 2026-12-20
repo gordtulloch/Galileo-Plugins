@@ -48,6 +48,30 @@ def tetra3_installed() -> bool:
         return False
 
 
+def cd_from_matches(solution: dict, width: int, height: int) -> tuple[float, float, float, float] | None:
+    """The CD matrix (degrees per FITS pixel, about the image centre) that puts tetra3's matched
+    catalogue stars on their centroids. tetra3 reports only a roll angle, which says nothing about
+    whether the image is mirrored; the stars do. ``None`` with fewer than three matches."""
+    import numpy as np
+
+    stars, centroids = solution.get("matched_stars"), solution.get("matched_centroids")
+    if stars is None or centroids is None or len(stars) < 3:
+        return None
+    ra, dec = np.radians(np.asarray(stars, dtype=float)[:, :2]).T
+    ra0, dec0 = math.radians(solution["RA"]), math.radians(solution["Dec"])
+    # Gnomonic (TAN) projection of the stars about the image centre.
+    cosc = np.sin(dec0) * np.sin(dec) + np.cos(dec0) * np.cos(dec) * np.cos(ra - ra0)
+    xi = np.degrees(np.cos(dec) * np.sin(ra - ra0) / cosc)
+    eta = np.degrees((np.cos(dec0) * np.sin(dec) - np.sin(dec0) * np.cos(dec) * np.cos(ra - ra0)) / cosc)
+    # Centroids are (y, x) from the image's corner, so the centre is half the size.
+    y, x = np.asarray(centroids, dtype=float).T
+    design = np.column_stack([x - width / 2.0, y - height / 2.0, np.ones(len(x))])
+    fit, _residuals, rank, _singular = np.linalg.lstsq(design, np.column_stack([xi, eta]), rcond=None)
+    if rank < 3:
+        return None
+    return float(fit[0, 0]), float(fit[1, 0]), float(fit[0, 1]), float(fit[1, 1])
+
+
 class Tetra3Backend(SolverBackend):
     """Solves a frame in-process with tetra3."""
 
@@ -106,10 +130,11 @@ class Tetra3Backend(SolverBackend):
         solution = solver.solve_from_centroids(
             centroids, size=(height, width),
             fov_estimate=fov if fov > 0 else None, fov_max_error=fov * 0.3 if fov > 0 else None,
-            solve_timeout=_TIMEOUT_S * 1000.0)
+            solve_timeout=_TIMEOUT_S * 1000.0, return_matches=True)
         if not solution or solution.get("RA") is None:
             return SolveResult(success=False, failure_reason="No solution found")
         return SolveResult(
             success=True, ra_deg=float(solution["RA"]), dec_deg=float(solution["Dec"]),
             rotation_deg=float(solution["Roll"]) if solution.get("Roll") is not None else None,
-            scale_arcsec_px=float(solution["FOV"]) * 3600.0 / width)
+            scale_arcsec_px=float(solution["FOV"]) * 3600.0 / width,
+            cd=cd_from_matches(solution, width, height))

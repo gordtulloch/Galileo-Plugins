@@ -13,9 +13,8 @@ script file used, and the order an efficient east-to-west run wants. Each
 target contributes:
 
     Target block
-    [PlateSolve] [Autofocus] [GuideStart]      - whichever options are on
+    [PlateSolve] [Autofocus] [GuideStart]      - whichever the target has ticked
     Image block per filter                      - count x interval, binning
-    [Dither] between Image blocks
     [GuideStop]
 
 The per-target parameter strings (``script_filters`` and friends) are parallel
@@ -29,22 +28,6 @@ import datetime
 import logging
 
 logger = logging.getLogger(__name__)
-
-
-class SessionOptions:
-    """Which optional blocks the panel's Session Options row adds per target."""
-
-    def __init__(
-        self,
-        platesolve: bool = True,
-        autofocus: bool = False,
-        dither: bool = False,
-        guiding: bool = False,
-    ) -> None:
-        self.platesolve = platesolve
-        self.autofocus = autofocus
-        self.dither = dither
-        self.guiding = guiding
 
 
 def validate_targets(targets: list) -> list[str]:
@@ -83,7 +66,7 @@ def default_session_name(now: datetime.datetime | None = None) -> str:
     return f"Variable Stars {now:%Y-%m-%d}"
 
 
-def build_blocks(targets: list, options: SessionOptions | None = None) -> list:
+def build_blocks(targets: list) -> list:
     """Return the session blocks for *targets*, sorted by RA.
 
     Importing the block types lazily keeps this module importable without a Qt
@@ -91,7 +74,6 @@ def build_blocks(targets: list, options: SessionOptions | None = None) -> list:
     """
     from galileo.ui.sessions import (
         AutofocusBlock,
-        DitherBlock,
         GuideStartBlock,
         GuideStopBlock,
         ImageBlock,
@@ -99,7 +81,6 @@ def build_blocks(targets: list, options: SessionOptions | None = None) -> list:
         TargetBlock,
     )
 
-    options = options or SessionOptions()
     blocks: list = []
 
     for ot in sorted(targets, key=lambda t: t.aavso.ra):
@@ -107,14 +88,14 @@ def build_blocks(targets: list, options: SessionOptions | None = None) -> list:
         blocks.append(
             TargetBlock(name=star.star_name, ra_deg=star.ra, dec_deg=star.dec)
         )
-        if options.platesolve:
+        if ot.platesolve:
             blocks.append(PlateSolveBlock())
-        if options.autofocus:
+        if ot.autofocus:
             blocks.append(AutofocusBlock())
-        if options.guiding:
+        if ot.guiding:
             blocks.append(GuideStartBlock())
 
-        image_blocks = [
+        blocks.extend(
             ImageBlock(
                 exposure=exposure,
                 count=count,
@@ -123,13 +104,9 @@ def build_blocks(targets: list, options: SessionOptions | None = None) -> list:
                 frame_type="Light",
             )
             for filter_name, count, exposure, binning in _capture_steps(ot)
-        ]
-        for i, block in enumerate(image_blocks):
-            if i and options.dither:
-                blocks.append(DitherBlock())
-            blocks.append(block)
+        )
 
-        if options.guiding:
+        if ot.guiding:
             blocks.append(GuideStopBlock())
 
     return blocks
@@ -145,11 +122,10 @@ def target_exposure_seconds(ot) -> float:
     return sum(count * exposure for _, count, exposure, _ in _capture_steps(ot))
 
 
-def describe(targets: list, options: SessionOptions | None = None) -> str:
+def describe(targets: list) -> str:
     """A plain-text outline of the session the plan would build, for preview."""
-    options = options or SessionOptions()
     lines: list[str] = []
-    for block in build_blocks(targets, options):
+    for block in build_blocks(targets):
         text = block.display_text
         # Indent everything that belongs under the Target block it follows.
         lines.append(text if text.startswith("Target:") else f"    {text}")

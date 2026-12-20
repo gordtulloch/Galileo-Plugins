@@ -188,7 +188,7 @@ def test_tc_sky_020_result_is_the_image_centre(tmp_path):
     assert centred.scale_arcsec_px == pytest.approx(1.8, rel=1e-3) and centred.cd is not None
     corner = backend.result_from_wcs(_wcs_file(tmp_path / "b.wcs", crpix=(1.0, 1.0)), frame)
     assert corner.success and (corner.ra_deg, corner.dec_deg) != pytest.approx((150.0, 30.0), abs=1e-3)
-    assert corner.cd is None                                  # not referenced to the centre, so not offered
+    assert corner.cd == pytest.approx(centred.cd, abs=5e-6)  # measured at the centre, wherever the reference is
 
 
 class _FakeProc:

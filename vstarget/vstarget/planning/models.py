@@ -204,3 +204,7 @@ class ObservingTarget:
     script_counts: str = "4,4,4"
     script_intervals: str = "30,30,30"
     script_binning: str = "1,1,1"
+    # The optional session blocks for this target (SES-120), ticked in the table.
+    platesolve: bool = True
+    autofocus: bool = False
+    guiding: bool = False

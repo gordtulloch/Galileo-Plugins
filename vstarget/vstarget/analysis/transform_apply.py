@@ -1,63 +1,80 @@
 ﻿# SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2025-2026 Gord Tulloch
 
-"""Apply stored transformation coefficients to multi-filter observations (VST-AN-070)."""
+"""Apply transformation coefficients to multi-filter measurements (``VST-AN-070``).
+
+The standalone VSTarget's two-star differential method (Henden, "Astronomical Photometry"):
+for filters p and q, the target's instrumental colour against each comparison star measured in
+both gives a standard colour, and each band's magnitude coefficient then gives its transformed
+magnitude. Pairs are tried in AAVSO's order: B-V, V-R, V-I, R-I, U-B.
+"""
 
 from __future__ import annotations
 
 import dataclasses
-import logging
-from typing import TYPE_CHECKING
+from collections.abc import Sequence
 
-logger = logging.getLogger(__name__)
+from vstarget.analysis.transform_generator import TRANSFORM_DEFS
 
-if TYPE_CHECKING:
-    from vstarget.analysis.photometry import PhotometryResult
-    from vstarget.planning.models import TransformationCoefficients
+_PRIORITY = ("Tbv", "Tvr", "Tvi", "Tri", "Tub")
+_PAIRS = {
+    name: tuple(x.split("-")) for name, x, _y, _r in TRANSFORM_DEFS if name in _PRIORITY
+}
 
 
-def apply_transformation(
-    results: list[PhotometryResult],
-    coefficients: TransformationCoefficients,
-) -> list[PhotometryResult]:
-    """Return *results* (one same-epoch measurement per filter, for one target) with the AAVSO
-    colour transformation applied (VST-AN-070).
+def _magnitude_coefficient(pair: str, band: str) -> str:
+    """The coefficient that calibrates *band* from *pair*'s colour, e.g. ``Tv_bv``."""
+    return f"T{band.lower()}_{''.join(_PAIRS[pair]).lower()}"
 
-    The standard-magnitude correction for a filter needs a colour index, which in turn needs a
-    second filter's measurement of the same target at the same epoch — a single filter's magnitude
-    carries no colour information on its own. So this takes the whole set of same-epoch, same-target
-    ``PhotometryResult``s (one per filter) rather than one at a time, and corrects whichever filters
-    have a usable companion:
 
-    - B/V pair -> instrumental colour index ``(b - v)``, scaled by ``Tbv`` to a standard ``(B-V)``,
-      then ``V' = v + Tv * (B-V)`` and ``B' = V' + (B-V)``.
-    - V/R pair (used only when there is no B) -> instrumental ``(v - r)`` scaled by ``Tvr``, then
-      ``V' = v + Tr * (V-R)`` and ``R' = V' - (V-R)``.
+def usable_pairs(coefficients: dict) -> list[tuple[str, str]]:
+    """The filter pairs *coefficients* can transform, best first."""
+    return [
+        _PAIRS[name]
+        for name in _PRIORITY
+        if name in coefficients
+        and any(_magnitude_coefficient(name, band) in coefficients for band in _PAIRS[name])
+    ]
 
-    A filter with no usable companion (e.g. a lone V with neither B nor R alongside it) is returned
-    unchanged, with ``is_transformed`` left ``False`` rather than claiming a correction that was
-    never actually computed.
+
+def can_transform(coefficients: dict, bands=None) -> bool:
+    """Whether *coefficients* transform anything, or anything among *bands*."""
+    have = None if bands is None else {b.upper() for b in bands}
+    return any(have is None or set(pair) <= have for pair in usable_pairs(coefficients))
+
+
+def apply_transformation(results: Sequence, coefficients: dict) -> list:
+    """Return *results* (one per filter, same target and night) with transforms applied.
+
+    Each result carries ``comps``: ``{auid: (target minus comparison instrumental magnitude,
+    comparison catalog magnitude)}``. A filter that can't be transformed is returned unchanged
+    with ``is_transformed`` left ``False``.
     """
-    from vstarget.analysis.photometry import (
-        PhotometryResult,  # noqa: F401 (for typing clarity)
-    )
-
-    by_filter = {r.filter_band: r for r in results}
-    corrected: dict[str, PhotometryResult] = {}
-
-    b, v, r = by_filter.get("B"), by_filter.get("V"), by_filter.get("R")
-
-    if b is not None and v is not None:
-        bv_inst = b.magnitude - v.magnitude
-        bv_std = coefficients.Tbv * bv_inst
-        v_mag = v.magnitude + coefficients.Tv * bv_std
-        corrected["V"] = dataclasses.replace(v, magnitude=v_mag, is_transformed=True)
-        corrected["B"] = dataclasses.replace(b, magnitude=v_mag + bv_std, is_transformed=True)
-    elif v is not None and r is not None:
-        vr_inst = v.magnitude - r.magnitude
-        vr_std = coefficients.Tvr * vr_inst
-        v_mag = v.magnitude + coefficients.Tr * vr_std
-        corrected["V"] = dataclasses.replace(v, magnitude=v_mag, is_transformed=True)
-        corrected["R"] = dataclasses.replace(r, magnitude=v_mag - vr_std, is_transformed=True)
-
-    return [corrected.get(result.filter_band, result) for result in results]
+    by_band = {r.filter_band.upper(): r for r in results}
+    magnitudes: dict[str, float] = {}
+    for name in _PRIORITY:
+        p_band, q_band = _PAIRS[name]
+        p, q = by_band.get(p_band), by_band.get(q_band)
+        if name not in coefficients or p is None or q is None:
+            continue
+        common = sorted(set(p.comps) & set(q.comps))
+        if not common:
+            continue
+        colour = sum(
+            (p.comps[a][1] - q.comps[a][1]) + coefficients[name] * (p.comps[a][0] - q.comps[a][0])
+            for a in common
+        ) / len(common)
+        for band, result in ((p_band, p), (q_band, q)):
+            coefficient = coefficients.get(_magnitude_coefficient(name, band))
+            if coefficient is None or band in magnitudes:
+                continue
+            magnitudes[band] = sum(
+                result.comps[a][1] + result.comps[a][0]
+                + coefficient * (colour - (p.comps[a][1] - q.comps[a][1]))
+                for a in common
+            ) / len(common)
+    return [
+        dataclasses.replace(r, magnitude=magnitudes[r.filter_band.upper()], is_transformed=True)
+        if r.filter_band.upper() in magnitudes else r
+        for r in results
+    ]

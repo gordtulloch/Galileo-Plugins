@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2025-2026 Gord Tulloch
 
-"""Qt item models behind the planning panel's two tables (VST-010 … VST-050).
+"""Qt item models and delegates behind the planning panel's two tables (VST-010 … VST-050).
 
 ``VariableListModel`` + ``VariableFilterProxy`` drive the read-only AAVSO
 Variable List on the left; ``TargetsModel`` drives the editable Observation
-Targets table on the right, whose last four columns the user edits in place.
+Targets table on the right: four capture columns the user edits in place and four
+tick-box columns choosing each target's optional session blocks.
 """
 
 from __future__ import annotations
@@ -14,14 +15,29 @@ from typing import ClassVar, cast
 
 from PySide6.QtCore import (
     QAbstractTableModel,
+    QEvent,
     QModelIndex,
     QPersistentModelIndex,
+    QPointF,
+    QRectF,
     QSortFilterProxyModel,
     Qt,
 )
-from PySide6.QtGui import QBrush, QColor
+from PySide6.QtGui import QBrush, QColor, QPainter, QPalette, QPen, QPolygonF
+from PySide6.QtWidgets import (
+    QApplication,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
+)
 
 from vstarget.planning.models import SECTION_CODES, AAVSOTarget, ObservingTarget
+
+# Lets the content-area background show through a list; the stripe is a faint grey so it reads
+# on any theme.
+TRANSPARENT_VIEW = (
+    "QAbstractItemView { background: transparent; alternate-background-color: rgba(128, 128, 128, 28); }"
+)
 
 # Columns whose values must sort numerically rather than as text.
 _NUMERIC_VAR_COLUMNS = (0, 3, 4, 6, 7, 9)
@@ -224,8 +240,11 @@ class TargetsModel(QAbstractTableModel):
     HEADERS: ClassVar[list[str]] = [
         "Name", "RA (h)", "Dec (°)", "Const.",
         "Filter ✎", "Count ✎", "Interval (s) ✎", "Binning ✎",
+        "Plate solve", "Autofocus", "Guiding",
     ]
     _EDITABLE: ClassVar[set[int]] = {4, 5, 6, 7}
+    # Tick-box column -> the ObservingTarget attribute it shows.
+    BLOCK_COLUMNS: ClassVar[dict[int, str]] = {8: "platesolve", 9: "autofocus", 10: "guiding"}
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -279,6 +298,8 @@ class TargetsModel(QAbstractTableModel):
             6: lambda t: t.script_intervals.lower(),
             7: lambda t: t.script_binning.lower(),
         }
+        if column in self.BLOCK_COLUMNS:
+            key_funcs[column] = lambda t: getattr(t, self.BLOCK_COLUMNS[column])
         key = key_funcs.get(column)
         if key is None:
             return
@@ -303,6 +324,17 @@ class TargetsModel(QAbstractTableModel):
     def target_at(self, row: int) -> ObservingTarget | None:
         return self._targets[row] if 0 <= row < len(self._targets) else None
 
+    def set_block_column(self, column: int, on: bool) -> None:
+        """Tick or clear one block column for every target in the plan."""
+        if not self._targets:
+            return
+        attr = self.BLOCK_COLUMNS[column]
+        for ot in self._targets:
+            setattr(ot, attr, on)
+        self.dataChanged.emit(
+            self.index(0, column), self.index(len(self._targets) - 1, column), [Qt.CheckStateRole]
+        )
+
     # --- QAbstractTableModel ---------------------------------------------
 
     def rowCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:
@@ -317,12 +349,16 @@ class TargetsModel(QAbstractTableModel):
                 return self.HEADERS[section]
             if role == Qt.ToolTipRole and section in self._EDITABLE:
                 return "Double-click or press F2 to edit"
+            if role == Qt.ToolTipRole and section in self.BLOCK_COLUMNS:
+                return "Click to tick or clear this block for every target"
         return None
 
     def flags(self, index: QModelIndex | QPersistentModelIndex) -> Qt.ItemFlag:
         f = super().flags(index)
         if index.column() in self._EDITABLE:
             f |= Qt.ItemIsEditable
+        elif index.column() in self.BLOCK_COLUMNS:
+            f |= Qt.ItemIsUserCheckable
         return f
 
     def data(self, index: QModelIndex | QPersistentModelIndex, role: int = Qt.DisplayRole):
@@ -330,6 +366,13 @@ class TargetsModel(QAbstractTableModel):
             return None
         ot = self._targets[index.row()]
         col = index.column()
+
+        if col in self.BLOCK_COLUMNS:
+            if role == Qt.CheckStateRole:
+                return Qt.Checked if getattr(ot, self.BLOCK_COLUMNS[col]) else Qt.Unchecked
+            if role == Qt.ToolTipRole:
+                return _BLOCK_TOOLTIPS[self.BLOCK_COLUMNS[col]]
+            return None
 
         if role in (Qt.DisplayRole, Qt.EditRole):
             if col == 0:
@@ -349,10 +392,6 @@ class TargetsModel(QAbstractTableModel):
             if col == 7:
                 return ot.script_binning
 
-        elif role == Qt.BackgroundRole:
-            if col in self._EDITABLE:
-                return QBrush(QColor("#fdfaed"))   # soft cream tint for editable cells
-
         elif role == Qt.ToolTipRole:
             if col <= 3:
                 t = ot.aavso
@@ -368,9 +407,16 @@ class TargetsModel(QAbstractTableModel):
     def setData(
         self, index: QModelIndex | QPersistentModelIndex, value, role: int = Qt.EditRole
     ) -> bool:
-        if not index.isValid() or role != Qt.EditRole:
+        if not index.isValid():
             return False
         ot = self._targets[index.row()]
+        if role == Qt.CheckStateRole and index.column() in self.BLOCK_COLUMNS:
+            on = Qt.CheckState(value) == Qt.Checked
+            setattr(ot, self.BLOCK_COLUMNS[index.column()], on)
+            self.dataChanged.emit(index, index, [role])
+            return True
+        if role != Qt.EditRole:
+            return False
         val = str(value).strip()
         col = index.column()
         if col == 4:
@@ -385,6 +431,72 @@ class TargetsModel(QAbstractTableModel):
             return False
         self.dataChanged.emit(index, index, [role])
         return True
+
+
+_BLOCK_TOOLTIPS = {
+    "platesolve": "Plate-solve after slewing to this target",
+    "autofocus": "Run an autofocus routine on this target before imaging",
+    "guiding": "Start guiding on this target and stop when its exposures finish",
+}
+
+
+class EditableCellDelegate(QStyledItemDelegate):
+    """Draws the editable cells' text white on a dark theme.
+
+    Light and night-vision (red) themes keep their own text colour, told apart by
+    how bright that colour is.
+    """
+
+    def initStyleOption(self, option: QStyleOptionViewItem, index) -> None:
+        super().initStyleOption(option, index)
+        if option.palette.color(QPalette.Text).lightness() > 160:
+            option.palette.setColor(QPalette.Text, QColor("#ffffff"))
+
+
+class CheckCellDelegate(QStyledItemDelegate):
+    """A centred tick box, toggled by clicking anywhere in the cell or pressing Space.
+
+    Painted by hand in the theme's text colour: the native indicator sits at the
+    left of the cell and is close to invisible on a dark, transparent table.
+    """
+
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        opt.features &= ~QStyleOptionViewItem.HasCheckIndicator
+        style = opt.widget.style() if opt.widget else QApplication.style()
+        style.drawControl(QStyle.CE_ItemViewItem, opt, painter, opt.widget)
+
+        selected = bool(opt.state & QStyle.State_Selected)
+        colour = opt.palette.color(QPalette.HighlightedText if selected else QPalette.Text)
+        side = 13.0
+        centre = QRectF(option.rect).center()
+        box = QRectF(centre.x() - side / 2, centre.y() - side / 2, side, side)
+
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(QPen(colour, 1.2))
+        painter.setBrush(QBrush(Qt.NoBrush))
+        painter.drawRoundedRect(box, 2, 2)
+        if Qt.CheckState(index.data(Qt.CheckStateRole)) == Qt.Checked:
+            painter.setPen(QPen(colour, 2.0))
+            painter.drawPolyline(QPolygonF([
+                box.topLeft() + QPointF(3, 7), box.topLeft() + QPointF(5.5, 9.5),
+                box.topLeft() + QPointF(10, 3.5),
+            ]))
+        painter.restore()
+
+    def editorEvent(self, event, model, option, index) -> bool:
+        clicked = (
+            event.type() == QEvent.MouseButtonRelease
+            and event.button() == Qt.LeftButton
+            and option.rect.contains(event.position().toPoint())
+        )
+        spaced = event.type() == QEvent.KeyPress and event.key() == Qt.Key_Space
+        if not (clicked or spaced):
+            return False
+        on = Qt.CheckState(index.data(Qt.CheckStateRole)) == Qt.Checked
+        return model.setData(index, Qt.Unchecked if on else Qt.Checked, Qt.CheckStateRole)
 
 
 def _mag(value: float | None, band: str) -> str:

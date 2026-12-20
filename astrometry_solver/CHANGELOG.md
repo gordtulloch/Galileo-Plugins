@@ -2,6 +2,12 @@
 
 All notable changes to this plugin are documented here ([Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format).
 
+## [Unreleased]
+
+### Fixed
+
+- **nova.astrometry.net solutions now include the image's orientation,** read from the job's WCS file, so VSTarget can use it.
+
 ## [0.1.0] - 2026-12-07
 
 ### Added

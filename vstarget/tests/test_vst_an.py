@@ -1,7 +1,7 @@
-﻿# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2025-2026 Gord Tulloch
 
-"""VST-AN — Variable Star Analysis & Photometry (TC-VST-AN-020 … TC-VST-AN-100; AN-010, FTP/SFTP retrieval, is retired)."""
+"""VST-AN — Variable Star Analysis & Photometry (TC-VST-AN-020 … TC-VST-AN-110; AN-010, FTP/SFTP retrieval, is retired)."""
 
 from unittest.mock import AsyncMock
 
@@ -208,54 +208,106 @@ def test_tc_vst_an_050_report_field_layout(vst_analysis, tmp_path):
 @pytest.mark.requirement("TC-VST-AN-060")
 @pytest.mark.priority("P2")
 async def test_tc_vst_an_060_transformation_coefficients_from_standard_field(vst_analysis):
-    """VST-AN-060: Compute per-telescope per-filter transformation coefficients from standard-field observations."""
-    an_mod = pytest.importorskip("vstarget.analysis")
-    standard_obs = [
-        an_mod.StandardFieldObservation(star="HD12345", b_mag=10.1, v_mag=9.8, r_mag=9.5, b_inst=-0.12, v_inst=-0.10, r_inst=-0.08),
-        an_mod.StandardFieldObservation(star="HD23456", b_mag=11.5, v_mag=11.0, r_mag=10.7, b_inst=-0.14, v_inst=-0.11, r_inst=-0.09),
-    ]
-    coefficients = await vst_analysis.compute_transformation_coefficients(standard_obs)
-    assert coefficients is not None
-    assert hasattr(coefficients, "Tbv") or "B" in str(coefficients)
+    """VST-AN-060: Compute transformation coefficients from standard-field observations."""
+    # Instrumental magnitudes built from known coefficients: b-v = (B-V)/1.25, V-v = 20 + 0.1(B-V).
+    stars = []
+    for i, colour in enumerate((0.2, 0.6, 1.1, 1.5)):
+        v_mag = 10.0 + i
+        v_inst = v_mag - 20.0 - 0.1 * colour
+        stars.append({"auid": str(i), "B": v_mag + colour, "V": v_mag, "v": v_inst, "b": v_inst + colour / 1.25})
+
+    transforms = await vst_analysis.compute_transformation_coefficients(stars)
+    assert transforms["Tbv"].value == pytest.approx(1.25)
+    assert transforms["Tv_bv"].value == pytest.approx(0.1)
+    assert "Tvr" not in transforms
+
+    # Rejecting a point refits without it.
+    transforms["Tbv"].points[0].used = False
+    transforms["Tbv"].recompute()
+    assert transforms["Tbv"].used_count == 3
+
+
+@pytest.mark.requirement("TC-VST-AN-060")
+@pytest.mark.priority("P2")
+def test_tc_vst_an_060_run_over_frames_of_a_standard_field(tmp_path):
+    """VST-AN-060: Coefficients are computed from plate-solved frames, one set per filter."""
+    np = pytest.importorskip("numpy")
+    fits = pytest.importorskip("astropy.io.fits")
+    pytest.importorskip("sep")
+    generator = pytest.importorskip("vstarget.analysis.transform_generator")
+    from astropy.wcs import WCS
+
+    wcs = WCS(naxis=2)
+    wcs.wcs.ctype = ["RA---TAN", "DEC--TAN"]
+    wcs.wcs.crval = list(generator.STANDARD_FIELDS["M67"])
+    wcs.wcs.crpix = [100, 100]
+    wcs.wcs.cdelt = [-0.0003, 0.0003]
+    y, x = np.mgrid[0:200, 0:200]
+    pixels = ((50, 50), (150, 60), (80, 150), (140, 140))
+    colours = (0.2, 0.6, 1.1, 1.5)
+    catalog = []
+    for i, ((px, py), colour) in enumerate(zip(pixels, colours)):
+        ra, dec = wcs.all_pix2world(px, py, 0)
+        catalog.append({"auid": str(i), "ra": float(ra), "dec": float(dec), "B": 11.0 + colour, "V": 11.0})
+
+    frames = {}
+    for band in ("B", "V"):
+        data = np.random.default_rng(2).normal(100.0, 2.0, (200, 200))
+        for (px, py), colour in zip(pixels, colours):
+            # v-magnitude 11 for all; b-v = (B-V)/1.25.
+            mag = 11.0 + (colour / 1.25 if band == "B" else 0.0)
+            flux = 10 ** (0.4 * (22.0 - mag))
+            data += flux / (2 * np.pi * 1.5 ** 2) * np.exp(-((x - px) ** 2 + (y - py) ** 2) / (2 * 1.5 ** 2))
+        path = tmp_path / f"m67_{band}.fits"
+        fits.PrimaryHDU(data.astype(np.float32), header=wcs.to_header()).writeto(path)
+        frames[band] = [path]
+
+    run = generator.run_transform_generation("M67", frames, catalog=catalog)
+    assert run.bands == {"B", "V"}
+    assert run.transforms["Tbv"].value == pytest.approx(1.25, abs=0.03)
+
+    with pytest.raises(ValueError, match="degrees from"):
+        generator.run_transform_generation("M11", frames, catalog=catalog)
 
 
 # ---------------------------------------------------------------------------
 # TC-VST-AN-070
 # ---------------------------------------------------------------------------
 
+def _measured(an_mod, band, mag, comps, jd=2461100.6):
+    return an_mod.PhotometryResult("R Leo", jd, mag, 0.02, band, comps=comps)
+
+
 @pytest.mark.requirement("TC-VST-AN-070")
 @pytest.mark.priority("P2")
-async def test_tc_vst_an_070_apply_transformation_to_multifilter(vst_analysis, sample_fits_file):
-    """VST-AN-070: Apply stored transformation coefficients to multi-filter observations before report generation."""
+def test_tc_vst_an_070_apply_transformation_to_multifilter(vst_analysis):
+    """VST-AN-070: Apply stored transformation coefficients to multi-filter observations."""
     an_mod = pytest.importorskip("vstarget.analysis")
-    vst_analysis._transformation_coefficients = an_mod.TransformationCoefficients(
-        Tbv=0.05, Tv=0.02, Tvr=-0.03, Tr=0.04
-    )
+    vst_analysis._transformation_coefficients = {"Tbv": 1.2, "Tv_bv": 0.1, "Tb_bv": 0.05}
+    # One comparison star: B=12.5, V=12.0. Target minus comparison: b -4.0, v -5.0.
+    b = _measured(an_mod, "B", 8.5, {"c": (-4.0, 12.5)})
+    v = _measured(an_mod, "V", 7.0, {"c": (-5.0, 12.0)})
 
-    b_result = an_mod.PhotometryResult(
-        target="R Leo", jd=2461100.5, magnitude=7.60, uncertainty=0.05, filter_band="B",
-        comp_star="127", check_star="134"
-    )
-    v_result = an_mod.PhotometryResult(
-        target="R Leo", jd=2461100.5, magnitude=6.75, uncertainty=0.04, filter_band="V",
-        comp_star="127", check_star="134"
-    )
+    colour = 0.5 + 1.2 * (-4.0 - -5.0)
+    out_b, out_v = vst_analysis.apply_transformation([b, v])
+    assert out_v.magnitude == pytest.approx(12.0 - 5.0 + 0.1 * (colour - 0.5))
+    assert out_b.magnitude == pytest.approx(12.5 - 4.0 + 0.05 * (colour - 0.5))
+    assert out_b.is_transformed and out_v.is_transformed
 
-    corrected = vst_analysis.apply_transformation([b_result, v_result])
-    corrected_b, corrected_v = corrected[0], corrected[1]
+    # A lone V carries no colour information, so it passes through unchanged.
+    lone = vst_analysis.apply_transformation([v])[0]
+    assert lone.magnitude == v.magnitude and not lone.is_transformed
 
-    # (B-V)_std = Tbv * (b - v); V' = v + Tv * (B-V)_std; B' = V' + (B-V)_std.
-    bv_std = 0.05 * (b_result.magnitude - v_result.magnitude)
-    expected_v = v_result.magnitude + 0.02 * bv_std
-    expected_b = expected_v + bv_std
 
-    assert corrected_v.is_transformed and corrected_v.magnitude == pytest.approx(expected_v)
-    assert corrected_b.is_transformed and corrected_b.magnitude == pytest.approx(expected_b)
-
-    # A lone V with no B or R alongside it carries no colour information, so it passes through
-    # unchanged rather than claiming a correction that was never computed.
-    lone_v = vst_analysis.apply_transformation([v_result])[0]
-    assert lone_v.magnitude == v_result.magnitude and not lone_v.is_transformed
+@pytest.mark.requirement("TC-VST-AN-070")
+@pytest.mark.priority("P2")
+def test_tc_vst_an_070_which_filters_can_be_transformed():
+    """VST-AN-070: Transforms are usable only for filter pairs that have both kinds of coefficient."""
+    apply = pytest.importorskip("vstarget.analysis.transform_apply")
+    assert not apply.can_transform({}) and not apply.can_transform({"Tbv": 1.0})
+    saved = {"Tvr": 1.0, "Tv_vr": 0.1}
+    assert apply.can_transform(saved) and apply.can_transform(saved, ["v", "R"])
+    assert not apply.can_transform(saved, ["B", "V"])
 
 
 # ---------------------------------------------------------------------------
@@ -423,17 +475,22 @@ def test_tc_vst_an_100_no_designated_targets_lists_nothing(tmp_path):
 
 @pytest.mark.requirement("TC-VST-AN-100")
 @pytest.mark.priority("MVP")
-def test_tc_vst_an_100_build_jobs_resolves_sessions_to_frames(variable_star_library):
+def test_tc_vst_an_100_build_jobs_resolves_sessions_to_frames(variable_star_library, monkeypatch):
     """VST-AN-100: Selected sessions become self-contained jobs, each with its own target and filter."""
     lib = pytest.importorskip("vstarget.analysis.library_sessions")
     runner = pytest.importorskip("vstarget.analysis.runner")
 
     sessions = lib.list_variable_star_sessions()
+    ops = pytest.importorskip("vstarget.analysis.operations")
+    unstacked = runner.build_jobs(sessions)
+    assert unstacked.jobs == [] and len(unstacked.sessions_not_stacked) == 2
+
+    monkeypatch.setattr(ops, "session_image", lambda frames: frames[0])    # stands in for the stacks
     plan = runner.build_jobs(sessions)
 
     assert [job.filter_band for job in plan.jobs] == ["B", "V"]
-    assert [len(job.frames) for job in plan.jobs] == [3, 2]
-    assert plan.frame_count == 5
+    assert [len(job.frames) for job in plan.jobs] == [1, 1]     # one image per session
+    assert plan.frame_count == 2
     assert {job.target["name"] for job in plan.jobs} == {"R Leo"}
     assert plan.sessions_without_frames == []
 
@@ -454,13 +511,15 @@ def test_tc_vst_an_100_build_jobs_resolves_sessions_to_frames(variable_star_libr
 
 @pytest.mark.requirement("TC-VST-AN-100")
 @pytest.mark.priority("MVP")
-def test_tc_vst_an_100_build_jobs_reports_sessions_with_no_frames(variable_star_library):
+def test_tc_vst_an_100_build_jobs_reports_sessions_with_no_frames(variable_star_library, monkeypatch):
     """VST-AN-100: A session whose frames have left the disk is reported, not measured."""
     lib = pytest.importorskip("vstarget.analysis.library_sessions")
     runner = pytest.importorskip("vstarget.analysis.runner")
 
     for frame in variable_star_library.glob("sess-old_*.fits"):
         frame.unlink()
+    ops = pytest.importorskip("vstarget.analysis.operations")
+    monkeypatch.setattr(ops, "session_image", lambda frames: frames[0])
 
     plan = runner.build_jobs(lib.list_variable_star_sessions())
     assert [job.filter_band for job in plan.jobs] == ["B"]
@@ -544,3 +603,361 @@ async def test_tc_vst_an_100_run_jobs_passes_the_aperture_through(monkeypatch):
 
     assert built[0]._photometry.aperture_radius == 12.0
     assert built[0]._photometry.annulus_inner == 18.0
+
+
+# ---------------------------------------------------------------------------
+# TC-VST-AN-110
+# ---------------------------------------------------------------------------
+
+@pytest.mark.requirement("TC-VST-AN-110")
+@pytest.mark.priority("MVP")
+def test_tc_vst_an_110_session_fields_and_delete(variable_star_library):
+    """VST-AN-110: A session row carries its calibration count, and Delete works on a whole session."""
+    lib = pytest.importorskip("vstarget.analysis.library_sessions")
+    sessions = {s.session_id: s for s in lib.list_variable_star_sessions()}
+    assert (sessions["sess-new"].calibrated_count, sessions["sess-old"].calibrated_count) == (3, 0)
+    assert sessions["sess-new"].frame_type == "Light Frame"
+
+    assert lib.delete_session_frames("sess-old") == 2
+    assert [s.session_id for s in lib.list_variable_star_sessions()] == ["sess-new"]
+    # Soft delete: the files stay on disk.
+    assert len(list(variable_star_library.glob("sess-old_*.fits"))) == 2
+
+
+@pytest.mark.requirement("TC-VST-AN-110")
+@pytest.mark.priority("MVP")
+def test_tc_vst_an_110_wcs_ut_header_and_stack(sample_fits_file, sample_fits_repo):
+    """VST-AN-110: WCS and UT come from the frames; Header and Stack work per session."""
+    ops = pytest.importorskip("vstarget.analysis.operations")
+    unsolved = sorted(sample_fits_repo.rglob("*.fits"))
+
+    summary = ops.summarise_frames([sample_fits_file, unsolved[0]])
+    assert (summary.solved, summary.total) == (False, 2)    # several frames and no stack
+    assert ops.summarise_frames([sample_fits_file]).solved
+    assert summary.ut_start == "2026-09-16T22:00:00"
+    assert "OBJECT" in ops.header_text(sample_fits_file)
+
+    written, problems = ops.stack_sessions(
+        [("R Leo V", "V", unsolved), ("R Leo B", "B", unsolved[:1])]
+    )
+    assert len(written) == 1 and written[0].exists()
+    assert len(problems) == 1 and "R Leo B" in problems[0]
+
+    # The session's row finds its stack again; another session's frames don't claim it.
+    assert ops.summarise_frames(unsolved).stack == written[0]
+    assert ops.summarise_frames([sample_fits_file]).stack is None
+
+
+@pytest.mark.requirement("TC-VST-AN-110")
+@pytest.mark.priority("MVP")
+def test_tc_vst_an_110_transform_averages_each_filter_per_night():
+    """VST-AN-110: Transform pairs one mean measurement per filter for each night."""
+    an_mod = pytest.importorskip("vstarget.analysis")
+    runner = pytest.importorskip("vstarget.analysis.runner")
+
+    out = runner.transform_results(
+        [
+            _measured(an_mod, "B", 8.4, {"c": (-4.1, 12.5)}),
+            _measured(an_mod, "B", 8.6, {"c": (-3.9, 12.5)}),
+            _measured(an_mod, "V", 7.0, {"c": (-5.0, 12.0)}),
+            _measured(an_mod, "V", 99.0, {}),
+        ],
+        {"Tbv": 1.0, "Tv_bv": 0.1},
+    )
+    by_band = {r.filter_band: r for r in out}
+    assert len(out) == 2 and by_band["V"].is_transformed
+    assert by_band["V"].magnitude == pytest.approx(7.0 + 0.1 * 1.0)
+    assert not by_band["B"].is_transformed and by_band["B"].magnitude == pytest.approx(8.5)
+
+
+@pytest.mark.requirement("TC-VST-AN-110")
+@pytest.mark.priority("MVP")
+def test_tc_vst_an_110_screen_lists_one_row_per_session(variable_star_library):
+    """VST-AN-110: The screen has a row per session, ticked as a whole."""
+    pytest.importorskip("PySide6")
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    page_mod = pytest.importorskip("vstarget.analysis.page")
+    page = page_mod.build_analysis_page()
+    try:
+        table = page.session_table
+        assert table.rowCount() == 2
+        headers = [table.horizontalHeaderItem(i).text() for i in range(table.columnCount())]
+        assert {"Object", "WCS", "Type", "Filter", "Frames", "Exp (s)", "Binning", "UT"} <= set(headers)
+        assert page.selected_sessions() == []
+        table.item(0, 0).setCheckState(Qt.CheckState.Checked)
+        assert len(page.selected_sessions()) == 1
+    finally:
+        page.abort_run()
+
+
+@pytest.mark.requirement("TC-VST-AN-110")
+@pytest.mark.priority("MVP")
+def test_tc_vst_an_110_quit_after_the_screen_is_destroyed(variable_star_library):
+    """VST-AN-110: Quitting raises nothing when Qt has already destroyed the screen's threads."""
+    pytest.importorskip("PySide6")
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import QThread
+    from PySide6.QtWidgets import QApplication
+    from shiboken6 import delete
+
+    QApplication.instance() or QApplication([])
+    page_mod = pytest.importorskip("vstarget.analysis.page")
+    page = page_mod.build_analysis_page()
+    abort = page.abort_run
+    for worker in page.findChildren(QThread):
+        worker.wait(10_000)
+    delete(page)  # takes the finished frame-header thread, its child, with it
+    abort()
+
+
+@pytest.mark.requirement("TC-VST-AN-080")
+@pytest.mark.priority("P2")
+def test_tc_vst_an_080_calibrate_from_a_solved_image(tmp_path):
+    """VST-AN-080: Throughput is measured from comparison stars on a plate-solved frame."""
+    np = pytest.importorskip("numpy")
+    fits = pytest.importorskip("astropy.io.fits")
+    pytest.importorskip("sep")
+    exposure = pytest.importorskip("vstarget.analysis.exposure")
+    from astropy.wcs import WCS
+
+    wcs = WCS(naxis=2)
+    wcs.wcs.ctype = ["RA---TAN", "DEC--TAN"]
+    wcs.wcs.crval = [154.0, 11.4]
+    wcs.wcs.crpix = [100, 100]
+    wcs.wcs.cdelt = [-0.0003, 0.0003]
+    y, x = np.mgrid[0:200, 0:200]
+    data = np.random.default_rng(1).normal(100.0, 3.0, (200, 200))
+    comps, zeropoint, exptime = [], 22.0, 10.0
+    for px, py, mag in ((50, 50, 11.0), (150, 60, 11.5), (80, 150, 12.0), (140, 140, 12.5)):
+        flux = 10 ** (0.4 * (zeropoint - mag)) * exptime
+        data += flux / (2 * np.pi * 1.5 ** 2) * np.exp(-((x - px) ** 2 + (y - py) ** 2) / (2 * 1.5 ** 2))
+        ra, dec = wcs.all_pix2world(px, py, 0)
+        comps.append({"ra": float(ra), "dec": float(dec), "mag_v": mag})
+    header = wcs.to_header()
+    header["EXPTIME"], header["FILTER"], header["TELESCOP"] = exptime, "V", "iTelescope 5"
+    path = tmp_path / "solved.fits"
+    fits.PrimaryHDU(data.astype(np.float32), header=header).writeto(path)
+
+    calib = exposure.calibrate_from_image(path, comps)
+    assert (calib.telescope, calib.filter_band, calib.n_stars) == ("T5", "V", 4)
+    assert calib.zeropoint == pytest.approx(zeropoint, abs=0.1)
+
+
+@pytest.mark.requirement("TC-VST-AN-110")
+@pytest.mark.priority("MVP")
+def test_tc_vst_an_110_ccd_temperature_is_a_whole_number():
+    """VST-AN-110: CCD temperature is shown as an integer."""
+    lib = pytest.importorskip("vstarget.analysis.library_sessions")
+    assert [lib._whole_degrees(v) for v in ("-9.8", "-10.0", "15", "", None, "nan")] == [-10, -10, 15, "", "", ""]
+
+
+@pytest.mark.requirement("TC-VST-AN-110")
+@pytest.mark.priority("MVP")
+def test_tc_vst_an_110_transform_button_follows_the_piers_saved_transforms(variable_star_library, monkeypatch):
+    """VST-AN-110: Transform is shown only when the selected Pier has transforms saved."""
+    pytest.importorskip("PySide6")
+    import os
+    from types import SimpleNamespace
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    host = pytest.importorskip("vstarget.host")
+    ops = pytest.importorskip("vstarget.analysis.operations")
+    pier = SimpleNamespace(name="North", observatory="Home", telescopes=())
+    monkeypatch.setattr(host, "context", SimpleNamespace(current_pier=lambda: pier))
+    page_mod = pytest.importorskip("vstarget.analysis.page")
+    transforms_mod = pytest.importorskip("vstarget.analysis.transforms_page")
+
+    page = page_mod.build_analysis_page()
+    assert page.transform_button.isHidden()
+    ops.save_coefficients(pier, {"Tbv": 1.2, "Tv_bv": 0.1})
+    assert ops.load_coefficients(pier) == {"Tbv": 1.2, "Tv_bv": 0.1}
+    page = page_mod.build_analysis_page()
+    assert not page.transform_button.isHidden()
+    other = SimpleNamespace(name="South", observatory="Home", telescopes=())
+    assert ops.load_coefficients(other) == {}
+
+    screen = transforms_mod.build_transforms_page()
+    assert screen.session_combos["B"].count() == 2 and screen.session_combos["V"].count() == 2
+    assert not screen.save_button.isEnabled()
+
+
+@pytest.mark.requirement("TC-VST-AN-120")
+@pytest.mark.priority("MVP")
+async def test_tc_vst_an_120_a_plugin_solvers_solution_is_written_to_the_frame(tmp_path, variable_star_library):
+    """VST-AN-120: the chosen plugin solver is used and its solution written into the FITS file."""
+    np = pytest.importorskip("numpy")
+    from astropy.io import fits
+    from astropy.wcs import WCS
+    from galileo.platesolve import SolveResult, SolverBackend, SolverBackendRegistry
+
+    platesolve = pytest.importorskip("vstarget.analysis.platesolve")
+    seen = {}
+
+    class Fake(SolverBackend):
+        key, label = "fake_vst", "Fake"
+        cd = (-5e-4, 0.0, 0.0, 5e-4)
+
+        async def solve(self, fits_path, hint, params):
+            seen.update(hint=hint, fov=params.fov_hint_deg)
+            return SolveResult(success=True, ra_deg=150.0, dec_deg=40.0, cd=self.cd)
+
+    frame = tmp_path / "frame.fits"
+    header = fits.Header({"OBJCTRA": "10 00 00", "OBJCTDEC": "+40 00 00", "YPIXSZ": 3.76,
+                          "FOCALLEN": 400.0, "CROTA2": 12.0})
+    fits.PrimaryHDU(np.full((100, 200), 40000, dtype=np.uint16), header).writeto(frame)
+    assert platesolve.selected_solver() == "astap"
+    backend = Fake()
+    assert SolverBackendRegistry.register(backend, owner="test")
+    try:
+        platesolve.select_solver("fake_vst")
+        result = await platesolve.solve_fits(frame)
+        assert result.success
+        assert seen["hint"] == pytest.approx((150.0, 40.0)) and seen["fov"] == pytest.approx(0.0539, rel=1e-2)
+        with fits.open(frame) as hdul:
+            assert hdul[0].data[0, 0] == 40000 and "CROTA2" not in hdul[0].header
+            ra, dec = WCS(hdul[0].header).wcs_pix2world([[100.5, 50.5]], 1)[0]
+        assert (ra, dec) == pytest.approx((150.0, 40.0))
+
+        backend.cd = None                       # a position alone is not enough to measure stars
+        failed = await platesolve.solve_fits(frame)
+        assert not failed.success and "orientation" in failed.failure_reason
+    finally:
+        SolverBackendRegistry.unregister_owner("test")
+        platesolve.select_solver("astap")
+    missing = tmp_path / "other.fits"
+    platesolve.select_solver("gone")
+    try:
+        assert "not installed" in (await platesolve.solve_fits(missing)).failure_reason
+    finally:
+        platesolve.select_solver("astap")
+
+
+@pytest.mark.requirement("TC-VST-AN-120")
+@pytest.mark.priority("MVP")
+def test_tc_vst_an_120_options_page_saves_the_chosen_solver(variable_star_library):
+    """VST-AN-120: VSTarget's Options page lists ASTAP and saves the choice."""
+    pytest.importorskip("PySide6")
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication
+
+    QApplication.instance() or QApplication([])
+    vstarget = pytest.importorskip("vstarget")
+    platesolve = pytest.importorskip("vstarget.analysis.platesolve")
+    platesolve.select_solver("gone")
+    try:
+        page = vstarget.VSTPlugin().build_options_page()
+        keys = [page.solver_combo.itemData(i) for i in range(page.solver_combo.count())]
+        assert keys[0] == "astap" and page.solver_combo.currentData() == "gone"
+        page.solver_combo.setCurrentIndex(0)
+        page.solver_combo.activated.emit(0)
+        assert platesolve.selected_solver() == "astap"
+    finally:
+        platesolve.select_solver("astap")
+
+
+@pytest.mark.requirement("TC-VST-AN-020")
+@pytest.mark.priority("MVP")
+def test_tc_vst_an_020_the_stack_is_solved_or_else_the_only_frame(sample_fits_repo, monkeypatch):
+    """VST-AN-020: A session of several frames is solved on its stack; a single frame as it is."""
+    from astropy.io import fits
+
+    ops = pytest.importorskip("vstarget.analysis.operations")
+    platesolve = pytest.importorskip("vstarget.analysis.platesolve")
+    frames = sorted(sample_fits_repo.rglob("*.fits"))
+    for minute, frame in enumerate(frames):
+        fits.setval(frame, "DATE-OBS", value=f"2026-09-16T22:{minute * 2:02d}:00")
+    solved_files = []
+
+    async def _solve(path, *_args):
+        from galileo.platesolve import SolveResult
+
+        solved_files.append(path)
+        return SolveResult(success=True)
+
+    monkeypatch.setattr(platesolve, "solve_fits", _solve)
+
+    assert ops.session_image(frames) is None
+    solved, problems = ops.solve_sessions([("R Leo V", "V", frames), ("R Leo B", "B", frames[:1])])
+    assert (solved, problems) == (2, [])
+    stack = ops.session_image(frames)
+    assert solved_files == [stack, frames[0]] and stack.name.startswith("stacked_V_3frames_")
+    header = fits.getheader(stack)
+    assert header["NCOMBINE"] == 3 and header["DATE-AVG"] == "2026-09-16T22:02:00.000"
+
+    # An existing stack is reused; one made from fewer frames than the session now has is not.
+    ops.solve_sessions([("R Leo V", "V", frames)])
+    assert solved_files[-1] == stack
+    assert ops.session_image(frames[:2]) is None
+
+
+@pytest.mark.requirement("TC-VST-AN-110")
+@pytest.mark.priority("MVP")
+def test_tc_vst_an_110_processed_sessions_hide_and_the_header_box_ticks_all(variable_star_library):
+    """VST-AN-110: Analyzed sessions can be hidden; the box in the heading ticks every listed one."""
+    pytest.importorskip("PySide6")
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QCheckBox
+
+    QApplication.instance() or QApplication([])
+    ops = pytest.importorskip("vstarget.analysis.operations")
+    page_mod = pytest.importorskip("vstarget.analysis.page")
+    ops.mark_processed({"sess-old": False})    # not transformed, but still processed
+    page = page_mod.build_analysis_page()
+    try:
+        page.refresh_sessions()
+        table = page.session_table
+        headers = [table.horizontalHeaderItem(i).text() for i in range(table.columnCount())]
+        assert headers[-1] == "CCD Temp" and "Gain" not in headers and "Processed" in headers
+        light = next(table.item(r, headers.index("Processed")) for r in range(table.rowCount())
+                     if table.item(r, 0).data(Qt.ItemDataRole.UserRole).session_id == "sess-old")
+        assert light.foreground().color().name() == "#e0b000"
+        ops.mark_processed({"sess-new": True})
+        page.refresh_sessions()
+        assert sorted(ops.processed_sessions().items()) == [("sess-new", True), ("sess-old", False)]
+        ops.mark_processed({"sess-old": False})
+        from galileo.settings_store import set_namespace
+
+        set_namespace("vstarget.processed", {"sess-old": {"transformed": False}}, replace=True)
+        page.refresh_sessions()
+        header = table.horizontalHeader()
+        show = next(b for b in page.findChildren(QCheckBox) if b.text() == "Show Processed?")
+        assert show.isChecked()
+
+        def click_header_box() -> None:
+            at = QPoint(header.sectionViewportPosition(0) + header.sectionSize(0) // 2, header.height() // 2)
+            QTest.mouseClick(header.viewport(), Qt.MouseButton.LeftButton, pos=at)
+
+        click_header_box()
+        assert [s.session_id for s in page.selected_sessions()] == ["sess-old", "sess-new"] or \
+            len(page.selected_sessions()) == 2
+        click_header_box()
+        assert page.selected_sessions() == []
+
+        show.setChecked(False)
+        assert ops.show_processed() is False
+        click_header_box()
+        assert [s.session_id for s in page.selected_sessions()] == ["sess-new"]
+        table.sortItems(1, Qt.SortOrder.DescendingOrder)     # hiding follows the session, not the row
+        visible = [table.item(r, 0).data(Qt.ItemDataRole.UserRole).session_id
+                   for r in range(table.rowCount()) if not table.isRowHidden(r)]
+        assert visible == ["sess-new"]
+    finally:
+        ops.set_show_processed(True)
+        page.abort_run()
