@@ -42,10 +42,10 @@
   {
     "name": "mobileconnect",
     "description": "Operate this observatory from the Galileo MobileConnect app on a tablet or phone",
-    "version": "0.1.3",
+    "version": "0.1.4",
     "tier": "first_party",
     "author": "Gord Tulloch",
-    "download_url": "https://github.com/gordtulloch/Galileo-Plugins/releases/download/mobileconnect-v0.1.3/galileo-plugin-mobileconnect-0.1.3.zip"
+    "download_url": "https://github.com/gordtulloch/Galileo-Plugins/releases/download/mobileconnect-v0.1.4/galileo-plugin-mobileconnect-0.1.4.zip"
   },
   {
     "name": "nodeconnect",
@@ -80,6 +80,14 @@
     "download_url": "https://github.com/gordtulloch/Galileo-Plugins/releases/download/tetra3_solver-v0.1.0/galileo-plugin-tetra3_solver-0.1.0.zip"
   },
   {
+    "name": "vstarget",
+    "description": "AAVSO variable-star target planning and photometric analysis (VST + VST-AN)",
+    "version": "1.0.1",
+    "tier": "first_party",
+    "author": "Gord Tulloch",
+    "download_url": "https://github.com/gordtulloch/Galileo-Plugins/releases/download/vstarget-v1.0.1/galileo-plugin-vstarget-1.0.1.zip"
+  },
+  {
     "name": "wandererbox",
     "description": "Use the Wanderer Astro WandererBox Pro V3, Plus V3 and Dew Terminator on Galileo's Switches page",
     "version": "1.0.0",
@@ -94,13 +102,5 @@
     "tier": "first_party",
     "author": "Gord Tulloch",
     "download_url": "https://github.com/gordtulloch/Galileo-Plugins/releases/download/webconnect-v0.1.2/galileo-plugin-webconnect-0.1.2.zip"
-  },
-  {
-    "name": "vstarget",
-    "description": "AAVSO variable-star target planning and photometric analysis (VST + VST-AN)",
-    "version": "1.0.1",
-    "tier": "first_party",
-    "author": "Gord Tulloch",
-    "download_url": "https://github.com/gordtulloch/Galileo-Plugins/releases/download/vstarget-v1.0.1/galileo-plugin-vstarget-1.0.1.zip"
   }
 ]
