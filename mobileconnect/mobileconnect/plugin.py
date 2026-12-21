@@ -121,10 +121,16 @@ class MobileConnectPlugin(PluginBase):
     def activate(self, ctx: Any) -> None:
         try:
             self.runtime = build_runtime(ctx)
-            self.runtime.start()
         except Exception:                             # a failing plugin never takes Galileo with it
-            logger.exception("MobileConnect could not start; it stays inert")
+            logger.exception("MobileConnect could not be built; it stays inert")
             self.runtime = None
+            return
+        try:
+            self.runtime.start()
+        except Exception:
+            # Keep the runtime: the Options page must still open so the cause (a port Connect Link
+            # cannot bind, say) can be seen and fixed there. The plugin simply reports itself off.
+            logger.exception("MobileConnect could not start Connect Link; it stays off")
 
     def deactivate(self) -> None:
         if self.runtime is not None:

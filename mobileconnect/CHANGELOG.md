@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-20
+
+### Fixed
+
+- **The Options page opened as "This panel is not implemented yet" whenever Connect Link failed to start.** If Connect Link could not open its port, the plugin discarded its whole runtime, so Galileo had nothing to build the page from and showed the placeholder, hiding the one place the problem could be seen. The runtime is now kept; the page opens and reports the plugin as off, and the failure is logged as "MobileConnect could not start Connect Link". Reinstall the plugin from its zip and restart Galileo. **Checked:** reproduced with the port already in use; **not run:** the page in the running app after the fix.
+
 ## [0.1.3] - 2026-11-23
 
 Version bump so the Marketplace offers event notices to installs of 0.1.2.

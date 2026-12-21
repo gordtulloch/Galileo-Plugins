@@ -117,7 +117,8 @@ class MobileConnectOptions(QWidget):
     def refresh(self) -> None:
         self.status_label.setText(
             "Running. Apps on this network can find this computer." if self._rt.running
-            else "Off. This computer is a NodeConnect spoke, or the plugin is disabled.")
+            else "Off. This computer is a NodeConnect spoke, the plugin is disabled, or Connect Link could not "
+            "start (its port may be in use; see the log).")
         self._fill(self.pending_list, [
             (r["request_id"], f"{r['code']}   {r['name']} ({r['platform'] or 'unknown'}), from {r['source']}")
             for r in self._rt.clients.pending()])
