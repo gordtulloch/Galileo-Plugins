@@ -2,6 +2,12 @@ All notable changes to this plugin are documented here ([Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.2.1]
+
+### Changed
+
+- **The plugin now also trusts the signing key of the build machine** (`indi_server/allowed_signers` lists two keys; a package index signed by either is accepted). It lets the INDI package be built and published unattended from cron without the owner's passphrase-protected key. Nothing else about checking a package changed.
+
 ## [0.2.0]
 
 ### Added
