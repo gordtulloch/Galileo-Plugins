@@ -70,6 +70,16 @@ class VstSettings:
         self._s.setValue("api/key", v)
 
     @property
+    def target_tool_key(self) -> str:
+        """The key for the AAVSO Target Tool. Until one is entered, the single key kept before there were two."""
+        v = self._value("api/target_tool_key", None)
+        return self.api_key if v is None else v
+
+    @target_tool_key.setter
+    def target_tool_key(self, v: str) -> None:
+        self._s.setValue("api/target_tool_key", v)
+
+    @property
     def observer_code(self) -> str:
         """AAVSO observer code (AAVSO ID), used on submitted reports."""
         return self._value("api/observer_code", "")
@@ -172,16 +182,6 @@ class VstSettings:
     @block_guiding.setter
     def block_guiding(self, v: bool) -> None:
         self._s.setValue("session/guiding", bool(v))
-
-    # --- Analysis --------------------------------------------------------
-
-    @property
-    def analysis_working_dir(self) -> str:
-        return self._value("analysis/working_dir", "")
-
-    @analysis_working_dir.setter
-    def analysis_working_dir(self, v: str) -> None:
-        self._s.setValue("analysis/working_dir", v)
 
     # --- Exposure calibrations (per telescope + filter, JSON-encoded) -----
 

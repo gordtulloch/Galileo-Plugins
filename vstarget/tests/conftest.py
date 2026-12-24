@@ -45,8 +45,14 @@ def sample_fits_repo(tmp_path, sample_fits_file):
     repo = tmp_path / "repo"
     session = repo / "R_Leo" / "2026-09-16" / "V"
     session.mkdir(parents=True)
+    y, x = np.mgrid[0:100, 0:100]
+    stars = np.random.default_rng(3).uniform(15, 85, (12, 2))
     for i in range(3):
-        data = np.full((100, 100), i * 1000, dtype=np.float32)
+        # Frames are aligned on their stars, so there must be some, a little shifted from frame to frame.
+        data = np.full((100, 100), 500 + i * 100, dtype=np.float32)
+        for n, (sy, sx) in enumerate(stars):
+            data += (2000 + 300 * n) * np.exp(-((x - sx - 2 * i) ** 2 + (y - sy - i) ** 2) / 8.0)
+        data += np.random.default_rng(i).normal(0, 3, data.shape).astype(np.float32)
         hdr = fits.Header()
         hdr["OBJECT"] = "R Leo"
         hdr["FILTER"] = "V"

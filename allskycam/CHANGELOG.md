@@ -4,6 +4,10 @@ All notable changes to this plugin are documented here ([Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- **The options page saves as you edit it; the Save button is gone.** A number or check box change is applied a moment after it settles.
+
 ## [1.1.1]
 
 ### Fixed

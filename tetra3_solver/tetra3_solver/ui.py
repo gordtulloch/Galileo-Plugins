@@ -74,10 +74,7 @@ class SettingsPage(QWidget):
         form.addRow("Generate for", self.scope_combo)
         self._fill_scopes()
 
-        self.save_btn = QPushButton("Save")
-        self.save_btn.setObjectName("AccentButton")
-        self.save_btn.clicked.connect(self.save)
-        layout.addWidget(self.save_btn)
+        self.database_edit.editingFinished.connect(self.save)
 
         layout.addSpacing(12)
         build_row = QHBoxLayout()
@@ -137,11 +134,15 @@ class SettingsPage(QWidget):
         path, _ = QFileDialog.getOpenFileName(self, "tetra3 database", "", "tetra3 database (*.npz)")
         if path:
             self.database_edit.setText(path)
+            self.save()
 
     def save(self) -> None:
+        if self.database_edit.text().strip() == self._settings.database:
+            return
         self._settings.database = self.database_edit.text()
         self.refresh_status()
-        self.build_status.setText("Saved.")
+        if self._builder is None:               # a running build owns the status line
+            self.build_status.setText("Saved.")
 
     # -- building ----------------------------------------------------------------------------
 

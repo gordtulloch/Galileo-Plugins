@@ -415,3 +415,69 @@ def test_tc_vst_110_telescope_comes_from_the_selected_pier(monkeypatch):
     assert host.telescope_names() == ["RC8"]
     assert host.describe() == "Pier: North  |  Telescope: RC8"
     assert not hasattr(pytest.importorskip("vstarget.settings").VstSettings, "telescope_name")
+
+
+@pytest.mark.requirement("TC-VST-120")
+@pytest.mark.priority("P2")
+def test_tc_vst_120_star_atlas_catalogs(tmp_path, monkeypatch):
+    """VST-120: both catalogs are registered while enabled, filtered by the magnitude limit, and kept on disk."""
+    import galileo.platform
+    from galileo.planning import sky_atlas
+
+    from vstarget import VSTPlugin, atlas
+    from vstarget.live import labels
+
+    monkeypatch.setattr(galileo.platform, "get_cache_dir", lambda: tmp_path)
+    monkeypatch.setattr(atlas, "vsx_limit", lambda: 8.0)
+    table = "Name\tV\tRAJ2000\tDEJ2000\tType\tmax\n\t\t\t\t\t\n----\t-\t--\t--\t--\t--\n" \
+            "R Leo\t0\t146.89\t11.43\tM\t4.4\nConst\t2\t1\t2\tCST\t5\n"
+    asked = []
+    monkeypatch.setattr(atlas, "_request_vsx_sky", lambda url, limit: asked.append(limit) or table)
+
+    plugin = VSTPlugin()
+    plugin.on_enabled_changed(True)
+    catalogs = sky_atlas.atlas_catalogs()
+    assert {atlas.TARGETS, atlas.VSX} <= set(catalogs)
+    stars = catalogs[atlas.VSX]()
+    assert [(s["name"], s["mag"]) for s in stars] == [("R Leo", 4.4)] and asked == [8.0]
+
+    def offline(url, limit):
+        raise OSError("offline")
+
+    monkeypatch.setattr(atlas, "_request_vsx_sky", offline)
+    assert catalogs[atlas.VSX]() == stars                     # kept on disk
+    monkeypatch.setattr(atlas, "_VSX_MAX_AGE_S", -1.0)
+    assert catalogs[atlas.VSX]() == stars                     # an old copy beats none
+    assert labels._VIZIER_URLS                                # shared with the Imaging screen's labels
+    plugin.on_enabled_changed(False)
+    assert atlas.VSX not in sky_atlas.atlas_catalogs()
+
+
+@pytest.mark.requirement("TC-VST-130")
+@pytest.mark.priority("P2")
+def test_tc_vst_130_settings_are_edited_on_the_options_page(monkeypatch):
+    """VST-130: the Options page shows the saved settings and saves changes; VS Targets has no settings button."""
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+    from vstarget import options_page
+
+    class Fake:                      # not the user's real settings store
+        api_key, target_tool_key, observer_code = "abc", "ttk", "XYZ"
+        default_filters, default_counts, default_intervals, default_binning = "V", "1", "30", "1"
+        target_altitude, sun_altitude = 30.0, -8.0
+
+        def sync(self):
+            pass
+
+    monkeypatch.setattr(options_page, "VstSettings", Fake)
+    monkeypatch.setattr(options_page, "vsx_limit", lambda: 8.0)
+    monkeypatch.setattr(options_page, "selected_solver", lambda: "astap")
+    page = options_page.VstOptionsPage()
+    assert page.api_key_edit.text() == "abc" and page.alt_spin.value() == 30.0
+    page.api_key_edit.setText(" newkey ")
+    assert page.target_key_edit.text() == "ttk"
+    page.target_key_edit.setText("target-key")
+    assert page.settings.target_tool_key == "target-key" and page.settings.api_key == "newkey"
+    page.alt_spin.setValue(25.0)
+    assert page.settings.api_key == "newkey" and page.settings.target_altitude == 25.0

@@ -54,10 +54,12 @@ class AperturePhotometryEngine:
         aperture_radius: float = 8.0,
         annulus_inner: float = 12.0,
         annulus_outer: float = 20.0,
+        gain: float = 1.0,
     ) -> None:
         self.aperture_radius = aperture_radius
         self.annulus_inner = annulus_inner
         self.annulus_outer = annulus_outer
+        self.gain = gain          # electrons per ADU, for the photon noise
 
     def measure_star(self, image_data, x: float, y: float) -> tuple[float, float]:
         """Return (flux, flux_error) for a star at pixel (*x*, *y*)."""
@@ -71,12 +73,18 @@ class AperturePhotometryEngine:
 
             aperture = CircularAperture((x, y), r=self.aperture_radius)
             annulus = CircularAnnulus((x, y), r_in=self.annulus_inner, r_out=self.annulus_outer)
-            ann_stats = aperture_photometry(image_data, annulus)
-            sky_per_px = float(ann_stats["aperture_sum"][0]) / annulus.area
+            ring = annulus.to_mask(method="center").get_values(np.asarray(image_data, dtype=np.float64))
+            ring = ring[np.isfinite(ring)]
+            # The median, and a spread taken about it: a neighbouring star in the ring changes neither much.
+            sky_per_px = float(np.median(ring))
+            sky_noise = 1.4826 * float(np.median(np.abs(ring - sky_per_px)))
             sky_total = sky_per_px * aperture.area
             phot = aperture_photometry(image_data, aperture)
             flux = float(phot["aperture_sum"][0]) - sky_total
-            flux_error = float(np.sqrt(max(flux, 1)))
+            area = float(aperture.area)
+            flux_error = float(np.sqrt(max(flux, 0.0) / max(self.gain, 1e-6)
+                                       + area * sky_noise ** 2 * (1.0 + area / max(len(ring), 1))))
+            flux_error = max(flux_error, 1e-6)
             return flux, flux_error
         except Exception as exc:
             logger.debug("Photometry error: %s", exc)
@@ -87,17 +95,22 @@ class AperturePhotometryEngine:
         target_flux: float,
         comp_fluxes: list[float],
         comp_mags: list[float],
+        target_flux_error: float = 0.0,
     ) -> tuple[float, float]:
-        """Ensemble linear-regression differential photometry (VST-AN-040)."""
+        """Ensemble linear-regression differential photometry (VST-AN-040): ``(magnitude, uncertainty)``, or
+        ``(99, 99)`` with fewer than two comparison stars or no target flux. The uncertainty combines the scatter of
+        the comparison stars about the fit with the noise on the target (VST-AN-140)."""
         try:
             import numpy as np
-            if not comp_fluxes:
+            if len(comp_fluxes) < 2 or target_flux <= 0:
                 return 99.0, 99.0
             comp_inst_mags = [-2.5 * np.log10(f + 1e-9) for f in comp_fluxes]
             target_inst = -2.5 * np.log10(target_flux + 1e-9)
             coeffs = np.polyfit(comp_inst_mags, comp_mags, 1)
             mag = float(np.polyval(coeffs, target_inst))
-            uncertainty = float(np.std(np.array(comp_mags) - np.polyval(coeffs, comp_inst_mags)))
+            scatter = float(np.std(np.array(comp_mags) - np.polyval(coeffs, comp_inst_mags)))
+            noise = 1.0857 * target_flux_error / target_flux * abs(float(coeffs[0]))
+            uncertainty = float(np.hypot(scatter, noise))
             return mag, max(uncertainty, 0.001)
         except Exception:
             return 99.0, 99.0

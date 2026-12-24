@@ -356,5 +356,6 @@ def test_tc_wcon_050_options_page_is_tagged_and_every_control_has_help(qapp, wor
     page.approve_btn.click()
     assert page.requests.count() == 0 and page.approved.count() == 2
     page.port_spin.setValue(9443)
-    page.save_btn.click()
+    page._save_timer.stop()
+    page._save_timer.timeout.emit()
     assert rt.options().port == 9443

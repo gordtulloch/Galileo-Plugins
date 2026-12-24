@@ -340,15 +340,18 @@ class OptionsPage(QWidget):
         self.channel_combo.addItem("Nightly", "nightly")
         self.channel_combo.setCurrentIndex(self.channel_combo.findData(settings.get("channel")))
         form.addRow("Release channel", self.channel_combo)
-        # The choice applies at once: Download and Check use it without waiting for Save.
+        # Download and Check use the choice at once.
         self.channel_combo.currentIndexChanged.connect(self._channel_changed)
         form.addRow(_label(NIGHTLY_NOTE))
         self.url_edit = QLineEdit(settings.get("index_url"))
         form.addRow("Package web address", self.url_edit)
         layout.addWidget(package)
 
-        self.save_button = _button("Save", self.save)
-        layout.addLayout(_row(None, self.save_button))
+        self.port_spin.setKeyboardTracking(False)
+        self.port_spin.valueChanged.connect(lambda _value: self.save())
+        self.auto_check.toggled.connect(lambda _on: self.save())
+        self.lifetime_combo.currentIndexChanged.connect(lambda _index: self.save())
+        self.url_edit.editingFinished.connect(self.save)
 
         self.status_label = _label()
         layout.addWidget(self.status_label)
@@ -409,20 +412,27 @@ class OptionsPage(QWidget):
             self._timer.stop()
 
     def save(self) -> None:
+        settings = self._service.settings
         url = self.url_edit.text().strip() or packages.DEFAULT_INDEX_URL
+        problem = ""
         try:
             packages.check_url(url)
         except packages.PackageError as exc:
-            QMessageBox.warning(self, "Package web address", str(exc))
-            return
-        settings = self._service.settings
+            problem = str(exc)
+            url = settings.get("index_url")         # keep the good address; save the rest
+        self.url_edit.setText(url)                  # before any warning, so leaving the field cannot repeat it
+        changed = False
         for key, value in (("port", self.port_spin.value()), ("auto_start", self.auto_check.isChecked()),
                            ("lifetime", self.lifetime_combo.currentData()),
                            ("channel", self.channel_combo.currentData()), ("index_url", url)):
-            settings.set(key, value)
-        self.url_edit.setText(url)
-        self._service.check_again()
-        self.refresh()
+            if settings.get(key) != value:
+                settings.set(key, value)
+                changed = True
+        if problem:
+            QMessageBox.warning(self, "Package web address", problem)
+        if changed:
+            self._service.check_again()
+            self.refresh()
 
     def _channel_changed(self) -> None:
         self._service.settings.set("channel", self.channel_combo.currentData())

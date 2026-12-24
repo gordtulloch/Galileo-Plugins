@@ -4,6 +4,10 @@ All notable changes to this plugin are documented here ([Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- **The options page saves as you edit it; the Save button is gone.**
+
 ### Fixed
 
 - **Solutions now include the image's orientation** (a CD matrix fitted to the matched stars), so VSTarget can use tetra3 and Polar Alignment can place positions on the frame.

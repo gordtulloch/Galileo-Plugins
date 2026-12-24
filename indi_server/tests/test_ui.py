@@ -92,7 +92,6 @@ def test_tc_isrv_ui_020_options_are_saved(app, service, store_values):
     page.port_spin.setValue(7700)
     page.auto_check.setChecked(True)
     page.lifetime_combo.setCurrentIndex(page.lifetime_combo.findData("leave_running"))
-    page.save_button.click()
     assert (store_values["channel"], store_values["port"], store_values["auto_start"], store_values["lifetime"]) == (
         "nightly", 7700, True, "leave_running")
     assert any("nobody has reviewed" in w.text() for w in page.findChildren(QtWidgets.QLabel))

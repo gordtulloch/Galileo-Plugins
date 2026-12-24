@@ -9,6 +9,10 @@ The table shows the object, whether it is plate-solved (**WCS**: a green light w
 
 Ticked, sessions already analyzed (yellow or green) are listed with the rest; unticked, they are hidden, and operations never act on a hidden session. The choice is remembered.
 
+## Live Photometry
+
+Opens the **Live Photometry** pane, which measures a variable star in each frame as you take it. It can be moved or floated beside the Imaging screen, and has its own help.
+
 ## Refresh
 
 Re-reads the image library for newly designated targets or sessions.
@@ -35,7 +39,7 @@ The measuring aperture, in pixels. The sky annulus scales with it, from 1.5 to 2
 
 ## Stack
 
-Mean-stacks the frames of each ticked session into one image, saved beside the session's first frame as `stacked_<filter>_<n>frames_<time>.fits`. A session needs at least two frames. Its **Stacked** light turns green when done; a message appears only if a session couldn't be stacked. The stack is not added to the library; open it from the session's **Stacked** light, or see its header with **Header**.
+Aligns and mean-stacks the frames of each ticked session into one image (with Siril when Galileo is using it), saved beside the session's first frame as `stacked_<filter>_<n>frames_<time>.fits`. A session needs at least two frames. Colour frames give their green plane. A frame that cannot be aligned is left out, and you are told which. Its **Stacked** light turns green when done; a message appears only if a session couldn't be stacked. The stack is not added to the library; open it from the session's **Stacked** light, or see its header with **Header**.
 
 ## Delete
 

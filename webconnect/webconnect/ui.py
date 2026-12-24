@@ -87,13 +87,19 @@ class WebConnectOptions(QWidget):
         self.idle_spin = QSpinBox()
         self.idle_spin.setRange(1, 1440)
         form.addRow("Sign out after idle (minutes):", self.idle_spin)
-        self.save_btn = QPushButton("Save")
-        self.save_btn.setObjectName("AccentButton")
-        form.addRow(self.save_btn)
 
+        # Saving restarts a running web application, so wait for the change to settle.
+        self._save_timer = QTimer(self)
+        self._save_timer.setSingleShot(True)
+        self._save_timer.setInterval(800)
+        self._save_timer.timeout.connect(self._on_save)
+        for spin in (self.port_spin, self.idle_spin):
+            spin.setKeyboardTracking(False)
+            spin.valueChanged.connect(lambda _value: self._save_timer.start())
+        for check in (self.autostart_check, self.wide_check):
+            check.toggled.connect(lambda _on: self._save_timer.start())
         self.start_btn.clicked.connect(self._on_start)
         self.stop_btn.clicked.connect(self._on_stop)
-        self.save_btn.clicked.connect(self._on_save)
         return box
 
     def _build_browsers_box(self) -> QGroupBox:
@@ -161,16 +167,24 @@ class WebConnectOptions(QWidget):
     # -- options -------------------------------------------------------------------------------------
     def load_options(self) -> None:
         c = self._rt.options()
+        widgets = (self.port_spin, self.autostart_check, self.wide_check, self.idle_spin)
+        for w in widgets:
+            w.blockSignals(True)
         self.port_spin.setValue(c.port)
         self.autostart_check.setChecked(c.start_with_galileo)
         self.wide_check.setChecked(c.wide_bind)
         self.idle_spin.setValue(max(1, c.session_idle_s // 60))
+        for w in widgets:
+            w.blockSignals(False)
 
     def _on_save(self) -> None:
         current = self._rt.options().to_dict()
         current.update(port=self.port_spin.value(), start_with_galileo=self.autostart_check.isChecked(),
                        wide_bind=self.wide_check.isChecked(), session_idle_s=self.idle_spin.value() * 60)
-        self._rt.save_options(WebConnectConfig.from_dict(current))
+        new = WebConnectConfig.from_dict(current)
+        if new.to_dict() == self._rt.options().to_dict():
+            return
+        self._rt.save_options(new)
         self.status_label.setText("Saved.")
         self.refresh()
 
@@ -291,6 +305,9 @@ class WebConnectOptions(QWidget):
         self._fill(self.activity, rows)
 
     def hideEvent(self, event) -> None:
+        if self._save_timer.isActive():         # do not lose a change made just before leaving
+            self._save_timer.stop()
+            self._on_save()
         self._timer.stop()
         super().hideEvent(event)
 

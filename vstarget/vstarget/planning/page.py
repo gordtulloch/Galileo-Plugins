@@ -17,7 +17,6 @@ ACP script. See :mod:`vstarget.planning.session_builder`.
 from __future__ import annotations
 
 import logging
-import os
 import re
 import urllib.parse
 
@@ -98,6 +97,7 @@ class VSTPlanningPage(QWidget):
         self.setObjectName("VSTPage")
 
         from vstarget.planning.database import PlanStore
+        from vstarget.see_through import see_through
         from vstarget.settings import VstSettings
 
         self.settings = VstSettings()
@@ -113,6 +113,7 @@ class VSTPlanningPage(QWidget):
             self._store = None
 
         self._build()
+        see_through(self)
         self._restore_plan()
 
         # The top bar raises no event plugins can hear, so the Pier label is re-read while shown.
@@ -122,6 +123,7 @@ class VSTPlanningPage(QWidget):
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
+        self._load_settings()
         self._refresh_pier_label()
         self._pier_timer.start()
 
@@ -159,11 +161,6 @@ class VSTPlanningPage(QWidget):
         title_row = QHBoxLayout()
         title_row.addWidget(_bold(QLabel("AAVSO Variable List")))
         title_row.addStretch()
-
-        settings_btn = QPushButton("⚙ Settings…")
-        settings_btn.setToolTip("Configure the AAVSO API key and telescope location")
-        settings_btn.clicked.connect(self._open_settings)
-        title_row.addWidget(settings_btn)
 
         layout.addLayout(title_row)
 
@@ -491,23 +488,10 @@ class VSTPlanningPage(QWidget):
         self._db_lbl.setStyleSheet("color: gray; font-size: 11px; padding: 0 6px;")
         row.addWidget(self._db_lbl)
 
-        self._workdir_lbl = QLabel()
-        self._workdir_lbl.setStyleSheet("color: gray; font-size: 11px; padding: 0 6px;")
-        row.addWidget(self._workdir_lbl)
-        self._refresh_workdir_label()
         return bar
 
     def _show_status(self, message: str) -> None:
         self._status_lbl.setText(message)
-
-    def _refresh_workdir_label(self) -> None:
-        workdir = self.settings.analysis_working_dir
-        if workdir:
-            self._workdir_lbl.setText(f"📁 {os.path.basename(os.path.normpath(workdir))}")
-            self._workdir_lbl.setToolTip(f"Working directory: {workdir}")
-        else:
-            self._workdir_lbl.setText("")
-            self._workdir_lbl.setToolTip("")
 
     # -- Plan restore / autosave -------------------------------------------
 
@@ -552,16 +536,13 @@ class VSTPlanningPage(QWidget):
 
     # -- Settings ----------------------------------------------------------
 
-    def _open_settings(self) -> None:
-        from vstarget.settings_dialog import VstSettingsDialog
-
-        if VstSettingsDialog(self.settings, self).exec():
-            self._def_filter.setText(self.settings.default_filters)
-            self._def_count.setText(self.settings.default_counts)
-            self._def_interval.setText(self.settings.default_intervals)
-            self._def_binning.setText(self.settings.default_binning)
-            self._refresh_workdir_label()
-            self._show_status("Settings saved")
+    def _load_settings(self) -> None:
+        """Take up what was changed on the plugin's Options page while this one was hidden."""
+        self.settings.sync()
+        self._def_filter.setText(self.settings.default_filters)
+        self._def_count.setText(self.settings.default_counts)
+        self._def_interval.setText(self.settings.default_intervals)
+        self._def_binning.setText(self.settings.default_binning)
 
     def _save_defaults(self) -> None:
         self.settings.default_filters = self._def_filter.text().strip()
@@ -579,12 +560,11 @@ class VSTPlanningPage(QWidget):
     # -- Download ----------------------------------------------------------
 
     def _download_targets(self) -> None:
-        if not self.settings.api_key:
+        if not self.settings.target_tool_key:
             QMessageBox.warning(
                 self, "No API Key",
-                "Please configure your AAVSO API key in Settings before downloading.",
+                "Enter your Target Tool API key under Options > Plugins > VSTarget (the gear) before downloading.",
             )
-            self._open_settings()
             return
 
         sections = [c for c, cb in self._section_cbs.items() if cb.isChecked()]
@@ -612,7 +592,7 @@ class VSTPlanningPage(QWidget):
         self._show_status("Connecting to AAVSO Target Tool API…")
 
         self._fetch_thread = FetchTargetsThread(
-            api_key=self.settings.api_key,
+            api_key=self.settings.target_tool_key,
             sections=sections,
             observable=self._observable_cb.isChecked(),
             latitude=site.latitude if site else None,

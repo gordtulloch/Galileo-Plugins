@@ -20,6 +20,7 @@ _C_CHECK, _C_OBJECT, _C_WCS, _C_STACKED, _C_PROCESSED, _C_UT = 0, 1, 2, 3, 4, 10
 
 def build_analysis_page() -> object:
     """Return the Variable Star Analysis panel widget."""
+    from vstarget.see_through import see_through
     from PySide6.QtCore import QEvent, QObject, QRect, Qt, QTimer, Signal
     from PySide6.QtGui import QColor, QDoubleValidator, QFontDatabase
     from PySide6.QtWidgets import (
@@ -118,6 +119,14 @@ def build_analysis_page() -> object:
     processed_box.setToolTip("List the sessions that have already been analyzed")
     processed_box.setChecked(operations.show_processed())
     top_row.addWidget(processed_box)
+    live_btn = _button("Live Photometry", "Open the pane that measures frames as they are taken", top_row)
+
+    def _show_live() -> None:
+        from vstarget import host
+        if host.show_live_photometry is not None:
+            host.show_live_photometry()
+
+    live_btn.clicked.connect(_show_live)
     refresh_btn = _button("Refresh", "Re-read the image library", top_row)
     select_all_btn = _button("Select All", "Tick every session", top_row)
     clear_btn = _button("Clear", "Untick every session", top_row)
@@ -826,4 +835,5 @@ def build_analysis_page() -> object:
     _refresh_sessions()
     _refresh_transform_button()
 
+    see_through(page)
     return page

@@ -4,6 +4,10 @@ All notable changes to this plugin are documented here ([Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- **The options page saves as you edit it; the Save button is gone.**
+
 ### Fixed
 
 - **nova.astrometry.net solutions now include the image's orientation,** read from the job's WCS file, so VSTarget can use it.

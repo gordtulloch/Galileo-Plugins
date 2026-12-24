@@ -209,6 +209,7 @@ input[type="range"] { accent-color: var(--accent); padding: 0; background: trans
 .polar-arrow { font-size: 5rem; line-height: 1; }
 .polar-amount { font-size: 1.6rem; font-weight: 700; }
 .polar-complete { border: 2px solid var(--ok); border-radius: var(--radius); color: var(--ok); font-size: 1.2rem; padding: .75rem; margin-bottom: .75rem; }
+.polar-advice { color: var(--warn); font-weight: 700; margin-bottom: .75rem; }
 svg.polar-target { max-width: 20rem; margin: 0 auto; }
 .polar-axis { stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
 .polar-pole { stroke: var(--danger); stroke-width: 3; stroke-linecap: round; vector-effect: non-scaling-stroke; }

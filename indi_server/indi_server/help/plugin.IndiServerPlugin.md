@@ -2,6 +2,8 @@
 
 Runs an INDI server (`indiserver`) on this computer, for cameras, mounts and other equipment plugged into it. The server panel is on **Equipment > Control Panel**, on its **INDI Server** tab; the settings are here under **Options > Plugins > INDI Server**. Once the server is running, add your devices on the Equipment pages with driver **INDI**, server `localhost` and port 7624. Linux and macOS only.
 
+Settings are saved as you make them. A server that is already running keeps its old port and program until it is stopped and started.
+
 ## Server
 
 The state at the top of the panel is one of: **Stopped**; **Starting**; **Running** (Galileo started it); **Adopted** (a server was already answering on the port, so Galileo uses it); **Restarting** (it exited unexpectedly); **Failed** (it could not be started, or kept exiting).
@@ -61,10 +63,6 @@ Starts the server automatically, unless one is already running on the port.
 ## Package web address
 
 Where the list of Galileo INDI packages is read from. Leave it as it is unless you are testing your own package server. It must use https. Whatever the address, a package is only used if its list is signed with the Galileo key.
-
-## Save
-
-Saves the settings on this page. A server that is already running keeps its old port and program until it is stopped and started.
 
 ## Check for updates
 

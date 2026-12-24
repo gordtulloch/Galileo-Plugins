@@ -4,9 +4,13 @@ Lets you watch and run this observatory from a web browser on your own network: 
 
 WebConnect belongs on the Master computer. On a computer that is a NodeConnect spoke it stays switched off.
 
+Settings on this page are saved as you make them.
+
 ## Web application
 
 The part of WebConnect that browsers talk to. It runs separately from Galileo, so a problem in it cannot stop an exposure or a session.
+
+On its **Polar** tab, follow the arrows while turning the mount's adjusters. When **Verify** is highlighted, press it and leave the adjusters alone while Galileo measures the axis afresh: the live figures carry the last measurement's error, and only a new measurement says what is left. With a Galileo that has no Verify, stop and start the alignment again instead.
 
 ## Address to open
 
@@ -22,7 +26,7 @@ Stops the web application. Browsers can no longer connect, and nothing is left l
 
 ## Port
 
-The network port the web application listens on. If you change it, the web application restarts when you press **Save**.
+The network port the web application listens on. If you change it, the web application restarts.
 
 ## Start with Galileo
 
@@ -35,10 +39,6 @@ Normally the web application listens only on this computer's own network address
 ## Sign out after idle (minutes)
 
 How long a browser may sit unused before it has to sign in again. Signing in again is one click; the browser stays approved.
-
-## Save
-
-Keeps these settings. Nothing changes until you press it.
 
 ## Browsers
 

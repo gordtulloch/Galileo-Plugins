@@ -88,7 +88,8 @@ export function lineChart(series, { height = 140, unit = "", zero = true } = {})
   if (lo < 0 && hi > 0) root.append(svg("line", { x1: 0, x2: width, y1: y(0), y2: y(0), class: "chart-zero" }));
   for (const s of series) {
     const n = s.points.length;
-    const d = s.points.map((v, i) => (Number.isFinite(v) ? `${i ? "L" : "M"}${(n > 1 ? (i / (n - 1)) * width : width / 2).toFixed(1)} ${y(v).toFixed(1)}` : "")).join(" ");
+    const first = s.points.findIndex((v) => Number.isFinite(v));
+    const d = s.points.map((v, i) => (Number.isFinite(v) ? `${i > first ? "L" : "M"}${(n > 1 ? (i / (n - 1)) * width : width / 2).toFixed(1)} ${y(v).toFixed(1)}` : "")).join(" ");
     root.append(svg("path", { d, class: `chart-line ${s.tone || "a"}`, fill: "none" }));
   }
   const top = svg("text", { x: 4, y: 12, class: "chart-label" });

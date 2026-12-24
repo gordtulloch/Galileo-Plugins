@@ -59,10 +59,8 @@ class SettingsPage(QWidget):
         self.key_edit.setToolTip("Your nova.astrometry.net API key (from your profile on nova.astrometry.net).")
         form.addRow("nova.astrometry.net API key", self.key_edit)
 
-        self.save_btn = QPushButton("Save")
-        self.save_btn.setObjectName("AccentButton")
-        self.save_btn.clicked.connect(self.save)
-        layout.addWidget(self.save_btn)
+        self.exe_edit.editingFinished.connect(self.save)
+        self.key_edit.editingFinished.connect(self.save)
         layout.addStretch(1)
         self.refresh_status()
 
@@ -75,6 +73,7 @@ class SettingsPage(QWidget):
         path, _ = QFileDialog.getOpenFileName(self, "solve-field executable")
         if path:
             self.exe_edit.setText(path)
+            self.save()
 
     def save(self) -> None:
         self._settings.solve_field = self.exe_edit.text()

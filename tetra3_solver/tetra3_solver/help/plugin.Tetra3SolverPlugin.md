@@ -4,6 +4,8 @@ Adds **tetra3**, ESA's offline "lost in space" plate solver, as an extra solver.
 
 tetra3 used to be built into Galileo. If you used it before, install this plugin and choose it again; a database path you had set in Options > Solve is not carried over, so set it below or build new ones.
 
+The database path is saved when you finish editing it.
+
 ## tetra3 database
 
 The star-pattern database (`.npz`) to solve against. Leave it blank to let the plugin pick: the database it built whose field of view best suits the frame, or failing that the one that comes with tetra3, which only covers fields of 10–30 degrees. Press **Browse…** to choose a file.
@@ -11,10 +13,6 @@ The star-pattern database (`.npz`) to solve against. Leave it blank to let the p
 ## Generate for
 
 Which Piers to build databases for: every Pier of every Observatory, or one. Each Pier's database is sized to the field of view its optical tubes and cameras give, so a Pier needs a tube with a focal length and a camera with its pixel size and sensor width. Databases are shared by the whole system: a solve uses whichever built database suits the frame, whichever Pier it was built for.
-
-## Save
-
-Stores the database path on this page.
 
 ## Generate tetra3 databases
 

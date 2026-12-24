@@ -4,6 +4,23 @@ All notable changes to this plugin are documented here ([Keep a Changelog](https
 
 ## [Unreleased]
 
+### Added
+
+- **All VSTarget settings are on the plugin's page under Options > Plugins** (`VST-130`): AAVSO API key and observer code, plate solver, VSX limit, observing limits, and capture defaults. The **Settings…** button on VS Targets is gone. The **working directory** setting has been removed, with its folder name in the VS Targets status bar: images come from the Library.
+- **Target Tool API Key** has its own field on the AAVSO settings tab, and target downloads use it: the Target Tool does not accept the general AAVSO key. Until it is filled in, the key already saved is still tried.
+- **Star Atlas catalogs** (`VST-120`): **AAVSO targets**, the Target Tool list for your observing sections, and **VSX variables**, every variable star brighter than a magnitude set on the plugin's Options page (8 by default). A rejected AAVSO API key is reported as that. Needs a Galileo with plugin catalogs (later than 0.9.13alpha).
+- **The background picture shows through VSTarget's screens** (VS Targets, VS Analysis, Transforms and the Options page), as through Galileo's own; several parts had stayed solid. No other change, so no documentation beyond this entry.
+- **Live Photometry pane** (`VST-AN-130`–`150`): the magnitude of a variable star in each frame as it is taken, a light curve and CSV export. Opened from **Live Photometry** on VS Analysis. Needs a Galileo that announces every frame (later than 0.9.13alpha), the plugin reinstalled from its zip and Galileo restarted.
+- **Labels for the Imaging screen's Photometry button** (`VST-AN-160`): the variable stars (AAVSO VSX, or VizieR's copy of it when AAVSO's server does not answer) and comparison stars (AAVSO VSP) in the frame. Long Gaia names are cut to their last four digits.
+
+### Fixed
+
+- **Photometry, live and on VS Analysis:** sky brightness is taken as the median around the star, so a neighbouring star no longer skews it; the uncertainty now includes the noise on the target, not only the comparison stars' scatter; and a result with fewer than two comparison stars is no longer given. Magnitudes and uncertainties can differ from those of the previous version.
+
+### Changed
+
+- **Stack uses Galileo's processing service** (Siril when Galileo is using it, else Galileo's own functions). Frames that cannot be aligned are left out and reported instead of being averaged in unaligned, colour frames give their green plane, and exposures and sky levels are matched. Needs a Galileo with the processing service (later than 0.9.13alpha), the plugin reinstalled from its zip (1.1.0) and Galileo restarted.
+
 ### Removed
 
 - **ACP observing-script export (`VST-060`).** The planning panel creates a Galileo Session (`VST-100`), which is its main use; `export_acp_script` and `script_exporter.py`, which no screen used, are gone. Nothing on screen changes.

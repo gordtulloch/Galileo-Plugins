@@ -648,23 +648,30 @@ def test_tc_asc_060_animation_speed_follows_the_option(qapp):
 @pytest.mark.requirement("TC-ASC-040")
 @pytest.mark.priority("MVP")
 def test_tc_asc_040_settings_form_loads_validates_and_saves(qapp):
-    """ASC-040: the form shows saved options, refuses a bad address, and Save stores a normalised config."""
+    """ASC-040: the form shows saved options, refuses a bad address, and a change stores a normalised config."""
     from allskycam.ui import SettingsForm
     svc = _service(qapp, [], url="http://h/indi-allsky", interval_s=90, frame_count=12, camera_id=3)
     form = SettingsForm(svc)
     assert form.url_edit.text() == "http://h/indi-allsky"
     assert (form.interval_spin.value(), form.frames_spin.value(), form.camera_spin.value()) == (90, 12, 3)
 
+    def settle():
+        assert form._apply_timer.isActive()
+        form._apply_timer.stop()
+        form._apply_timer.timeout.emit()
+
     form.url_edit.setText("ftp://nope")
-    form.save_btn.click()
+    form.url_edit.editingFinished.emit()
+    settle()
     assert "http" in form.message.text() and svc.settings.data["url"] == "http://h/indi-allsky"
 
     form.url_edit.setText("allsky.local/indi-allsky/")
+    form.url_edit.editingFinished.emit()
     form.interval_spin.setValue(45)
     form.pause_check.setChecked(False)
     assert not form.sun_spin.isEnabled()                      # the limit only matters with the pause on
     form.dock_check.setChecked(True)
-    form.save_btn.click()
+    settle()
     assert svc.settings.data["url"] == "http://allsky.local/indi-allsky"
     assert svc.settings.data["interval_s"] == 45 and svc.settings.data["pause_daytime"] is False
     assert svc.settings.data["show_dock"] is True
