@@ -259,4 +259,5 @@ async def photometry_labels(solve, width: int, height: int, *, frame=None, metad
         logger.warning("VSP lookup failed", exc_info=True)
         notes.append(f"Comparison stars could not be looked up: {e}.")
     notes.insert(0, f"{variables} variable and {comparisons} comparison stars.")
+    logger.info("Photometry labels: %s", " ".join(notes))
     return labels, " ".join(notes)

@@ -1,4 +1,4 @@
-﻿# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2025-2026 Gord Tulloch
 
 """Simbad coordinate/magnitude lookup client (EXT-110)."""
@@ -11,11 +11,48 @@ import logging
 logger = logging.getLogger(__name__)
 
 
+_VIZIER_URLS = ("https://vizier.cds.unistra.fr/viz-bin/asu-tsv", "https://vizier.cfa.harvard.edu/viz-bin/asu-tsv")
+
+
+def _request_vsx_by_name(url: str, name: str) -> str:
+    import requests
+
+    response = requests.get(url, timeout=20, params={
+        "-source": "B/vsx/vsx", "Name": f"=~{name}",                # =~ ignores capitals
+        "-out": ["Name", "RAJ2000", "DEJ2000", "max"]})
+    response.raise_for_status()
+    return response.text
+
+
+def vsx_position(name: str) -> dict:
+    """The variable star called *name* from VizieR's copy of VSX, as :meth:`SimbadClient.lookup` gives it; ``{}``
+    when it is not there or no VizieR server answers."""
+    from vstarget.live.labels import parse_vizier
+
+    wanted = " ".join(name.split())
+    for url in _VIZIER_URLS:
+        try:
+            stars = parse_vizier(_request_vsx_by_name(url, wanted))
+        except Exception as exc:
+            logger.warning("Position of %r: VizieR did not answer at %s: %s", wanted, url, exc)
+            continue
+        if stars:
+            logger.info("Position of %r: VSX (from %s) gives RA %.5f Dec %.5f", wanted, url,
+                        stars[0]["ra"], stars[0]["dec"])
+            return {"ra_deg": stars[0]["ra"], "dec_deg": stars[0]["dec"], "magnitude_v": None}
+        logger.info("Position of %r: not a name in VSX (%s)", wanted, url)
+        return {}
+    return {}
+
+
 class SimbadClient:
-    """Queries the CDS Simbad database for target coordinates and magnitude (EXT-110)."""
+    """Target coordinates by name (EXT-110): the variable star index first, then SIMBAD."""
 
     async def lookup(self, target_name: str) -> dict:
-        """Return ``{"ra_deg": …, "dec_deg": …, "magnitude_v": …}`` for *target_name*."""
+        """Return ``{"ra_deg": …, "dec_deg": …, "magnitude_v": …}`` for *target_name*, or ``{}``."""
+        found = await asyncio.to_thread(vsx_position, target_name)
+        if found:
+            return found
         try:
             from astroquery.simbad import Simbad  # type: ignore[import]
 
@@ -24,21 +61,22 @@ class SimbadClient:
 
             result_table = await asyncio.to_thread(custom_simbad.query_object, target_name)
             if result_table is None or len(result_table) == 0:
+                logger.warning("Position of %r: SIMBAD does not know the name", target_name)
                 return {}
 
             row = result_table[0]
+            columns = {c.lower(): c for c in result_table.colnames}     # astroquery changed their spelling
             from astropy.coordinates import SkyCoord
-            coord = SkyCoord(
-                ra=row["RA"],
-                dec=row["DEC"],
-                unit=("hourangle", "deg"),
-                frame="icrs",
-            )
+            sexagesimal = str(row[columns["ra"]]).strip().count(" ") > 0
+            coord = SkyCoord(ra=row[columns["ra"]], dec=row[columns["dec"]],
+                             unit=("hourangle" if sexagesimal else "deg", "deg"), frame="icrs")
+            flux = columns.get("flux_v") or columns.get("v")
+            logger.info("Position of %r: SIMBAD gives RA %.5f Dec %.5f", target_name, coord.ra.deg, coord.dec.deg)
             return {
                 "ra_deg": float(coord.ra.deg),
                 "dec_deg": float(coord.dec.deg),
-                "magnitude_v": float(row["FLUX_V"]) if row["FLUX_V"] else None,
+                "magnitude_v": float(row[flux]) if flux and row[flux] else None,
             }
         except Exception as exc:
-            logger.debug("Simbad lookup failed for %r: %s", target_name, exc)
+            logger.warning("Position of %r: SIMBAD failed: %s", target_name, " ".join(str(exc).split())[:300])
             return {}

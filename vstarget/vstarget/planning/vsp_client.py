@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 
 logger = logging.getLogger(__name__)
 
-_VSP_CHART_URL = "https://www.aavso.org/apps/vsp/api/chart/"
+_VSP_CHART_URL = "https://apps.aavso.org/vsp/api/chart/"    # www.aavso.org only redirects here
 
 # The VSP chart API occasionally stalls under load rather than answering
 # promptly, so a read timeout is retried with increasing waits instead of
@@ -42,6 +42,7 @@ class ComparisonStarChart:
 
     chart_id: str = "na"
     stars: list[dict] = field(default_factory=list)
+    error: str = ""                   # why the chart could not be fetched
 
     def __len__(self) -> int:
         return len(self.stars)
@@ -75,13 +76,15 @@ class AavsoVspClient:
         import asyncio
 
         ra_deg, dec_deg = target_coords(target)
+        logger.info("Comparison stars: asking AAVSO VSP at RA %.5f Dec %.5f, field %.1f arcmin, to magnitude %g",
+                    ra_deg, dec_deg, field_of_view, self.maglimit)
         try:
             payload = await asyncio.to_thread(
                 self._get_chart, ra_deg, dec_deg, field_of_view
             )
         except Exception as exc:  # noqa: BLE001 - surfaced as an empty chart
             logger.warning("AAVSO VSP fetch failed: %s", exc)
-            return ComparisonStarChart()
+            return ComparisonStarChart(error=f"AAVSO's chart service failed: {exc}")
 
         chart = parse_chart(payload, filter_band)
         logger.info(

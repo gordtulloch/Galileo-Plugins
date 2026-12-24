@@ -32,6 +32,7 @@ class PhotometryResult:
     # ``{auid: (target minus comparison instrumental magnitude, catalog magnitude)}``, which
     # the colour transformation needs (VST-AN-070).
     comps: dict = field(default_factory=dict)
+    reason: str = ""                  # why there is no magnitude
 
 
 @dataclass
@@ -87,7 +88,7 @@ class AperturePhotometryEngine:
             flux_error = max(flux_error, 1e-6)
             return flux, flux_error
         except Exception as exc:
-            logger.debug("Photometry error: %s", exc)
+            logger.warning("Aperture photometry at x=%.1f y=%.1f failed: %s", x, y, exc)
             return 0.0, 1.0
 
     def differential_magnitude(

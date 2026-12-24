@@ -142,10 +142,14 @@ def stack_sessions(
             problems.append(f"{label}: needs at least 2 frames")
             continue
         report(f"Stacking {label} ({len(frames)} frames)...")
+        logger.info("Stacking %s (%s): %s", label, band, ", ".join(Path(f).name for f in frames))
         try:
             output = stack_output_path(frames, band)
             left_out: list = []
             written.append(asyncio.run(stack_frames(list(frames), output, left_out)))
+            logger.info("Stack written: %s (%d frame(s) left out)", output, len(left_out))
+            for path, why in left_out:
+                logger.warning("Stacking %s: %s left out, %s", label, Path(path).name, why)
             problems += [f"{label}: {Path(path).name} left out, {why}" for path, why in left_out]
         except Exception as exc:
             logger.exception("Stacking %s failed", label)

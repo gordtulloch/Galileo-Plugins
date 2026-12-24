@@ -4,6 +4,16 @@ All notable changes to this plugin are documented here ([Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- **Analysis failed for a star whose position could not be looked up.** SIMBAD's server was not answering and the measurement went ahead at RA 0, Dec 0. Positions now come from the variable star index first (VizieR, with its Harvard mirror), then SIMBAD, and a star with no position is not measured.
+- **A failed analysis says why**, for each session, on screen and in the log (target not in the image, no comparison stars, no plate solution, and so on).
+- Comparison star charts are asked for at `apps.aavso.org`, without two redirects.
+
+### Changed
+
+- **Detailed logging** of solving, stacking, analysis (positions, each comparison star, the result), downloads, reports and live readings.
+
 ### Added
 
 - **All VSTarget settings are on the plugin's page under Options > Plugins** (`VST-130`): AAVSO API key and observer code, plate solver, VSX limit, observing limits, and capture defaults. The **Settings…** button on VS Targets is gone. The **working directory** setting has been removed, with its folder name in the VS Targets status bar: images come from the Library.

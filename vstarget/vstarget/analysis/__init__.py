@@ -53,6 +53,7 @@ class VariableStarAnalysis:
         self._solver = None
         self._comparison_stars: list[dict] = []
         self._comparison_chart_id: str = "na"
+        self._comparison_problem: str = ""
         self._transformation_coefficients = None
 
     # --- Comparison stars (VST-EXT-010) ----------------------------------
@@ -101,53 +102,104 @@ class VariableStarAnalysis:
         from astropy.io import fits
         from astropy.wcs import WCS
 
+        name = target.get("name", "")
+
+        def failed(reason: str):
+            logger.warning("Analysis of %s (%s, %s) failed: %s", name, filter_band, image_path, reason)
+            return PhotometryResult(target=name, jd=0, magnitude=99, uncertainty=99, filter_band=filter_band,
+                                    reason=reason)
+
+        logger.info("Analysis of %s (%s): image %s", name, filter_band, image_path)
         try:
             import numpy as np
             with fits.open(str(image_path)) as hdul:
                 data = hdul[0].data.astype(np.float64)
                 hdr = hdul[0].header
                 wcs = WCS(hdr)
+            logger.info("Image %s: shape %s, filter %r, exposure %r, DATE-OBS %r, EGAIN %r, sky median %.1f, max %.1f",
+                        Path(image_path).name, data.shape, hdr.get("FILTER"), hdr.get("EXPTIME", hdr.get("EXPOSURE")),
+                        hdr.get("DATE-OBS"), hdr.get("EGAIN"), float(np.median(data)), float(np.max(data)))
             if not wcs.has_celestial:
-                raise ValueError(f"{image_path} is not plate-solved")
+                return failed("the image is not plate solved; use Plate Solve first")
+            if data.ndim != 2:
+                return failed(f"the image is not a single plane (shape {data.shape})")
 
             # Convert target RA/Dec to pixel
-            target_ra = target.get("ra", target.get("ra_deg", 0))
-            target_dec = target.get("dec", target.get("dec_deg", 0))
-
+            target_ra = target.get("ra", target.get("ra_deg"))
+            target_dec = target.get("dec", target.get("dec_deg"))
+            if target_ra is None or target_dec is None:
+                return failed(f"the position of {name!r} is not known: neither the variable star index nor SIMBAD "
+                              "gave one (see the log for why)")
+            height, width = data.shape
             try:
-                px, py = wcs.all_world2pix(target_ra, target_dec, 0)
-            except Exception:
-                px, py = data.shape[1] / 2, data.shape[0] / 2
+                px, py = (float(v) for v in wcs.all_world2pix(target_ra, target_dec, 0))
+            except Exception as exc:
+                return failed(f"the target's position cannot be placed with the image's plate solution: {exc}")
+            logger.info("Target %s: RA %.5f Dec %.5f is at pixel x=%.1f y=%.1f of %d x %d", name, target_ra,
+                        target_dec, px, py, width, height)
+            margin = self._photometry.aperture_radius
+            if not (np.isfinite(px) and np.isfinite(py) and margin <= px < width - margin
+                    and margin <= py < height - margin):
+                centre_ra, centre_dec = (float(v) for v in wcs.all_pix2world(width / 2, height / 2, 0))
+                return failed(f"the target is not in the image (pixel {px:.0f}, {py:.0f} of {width} x {height}; the "
+                              f"image is centred on RA {centre_ra:.4f} Dec {centre_dec:.4f}, the target is at RA "
+                              f"{target_ra:.4f} Dec {target_dec:.4f})")
 
             self._photometry.gain = float(hdr.get("EGAIN") or 1.0)
-            target_flux, target_err = self._photometry.measure_star(data, float(px), float(py))
+            target_flux, target_err = self._photometry.measure_star(data, px, py)
+            logger.info("Target flux %.0f +/- %.0f ADU (aperture radius %.1f px)", target_flux, target_err,
+                        self._photometry.aperture_radius)
+            if target_flux <= 0:
+                return failed(f"no light measured at the target's position ({px:.0f}, {py:.0f}): too faint, or the "
+                              "plate solution is wrong")
 
             comp_fluxes, comp_mags, comps = [], [], {}
             for comp in self._comparison_stars:
+                label = comp.get("label") or comp.get("auid") or "?"
+                magnitude = comp.get(f"mag_{filter_band.lower()}")
+                if magnitude is None:
+                    logger.info("  comparison %s left out: no %s magnitude", label, filter_band)
+                    continue
                 try:
-                    cx, cy = wcs.all_world2pix(comp["ra"], comp["dec"], 0)
-                except Exception:
-                    logger.debug("Skipping comparison star with unusable WCS projection: %r", comp, exc_info=True)
+                    cx, cy = (float(v) for v in wcs.all_world2pix(comp["ra"], comp["dec"], 0))
+                except Exception as exc:
+                    logger.info("  comparison %s left out: cannot be placed on the image (%s)", label, exc)
                     continue
-                f, _ = self._photometry.measure_star(data, float(cx), float(cy))
-                if f <= 0:  # off the frame, or lost in the sky
+                if not (np.isfinite(cx) and np.isfinite(cy) and 0 <= cx < width and 0 <= cy < height):
+                    logger.info("  comparison %s left out: outside the image", label)
                     continue
+                f, _ = self._photometry.measure_star(data, cx, cy)
+                if f <= 0:  # lost in the sky
+                    logger.info("  comparison %s left out: no light at x=%.1f y=%.1f", label, cx, cy)
+                    continue
+                logger.info("  comparison %s: magnitude %.3f, flux %.0f at x=%.1f y=%.1f", label, float(magnitude),
+                            f, cx, cy)
                 comp_fluxes.append(f)
-                comp_mags.append(float(comp[f"mag_{filter_band.lower()}"]))
-                if comp.get("auid") and target_flux > 0:
+                comp_mags.append(float(magnitude))
+                if comp.get("auid"):
                     comps[comp["auid"]] = (float(-2.5 * np.log10(target_flux / f)), comp_mags[-1])
+
+            if len(comp_fluxes) < 2:
+                if self._comparison_stars:
+                    return failed(f"only {len(comp_fluxes)} of {len(self._comparison_stars)} comparison stars could "
+                                  "be measured on the image; at least 2 are needed")
+                return failed(self._comparison_problem or f"AAVSO has no {filter_band} comparison stars for {name!r}")
 
             mag, uncertainty = self._photometry.differential_magnitude(
                 target_flux, comp_fluxes, comp_mags, target_err
             )
+            if mag >= 99:
+                return failed("the comparison stars gave no solution")
 
             import datetime
 
             from astropy.time import Time
             jd = float(Time(hdr.get("DATE-AVG") or hdr.get("DATE-OBS", "2026-01-01"), format="isot").jd)
+            logger.info("Result for %s: %.3f +/- %.3f %s from %d comparison stars, JD %.5f", name, mag, uncertainty,
+                        filter_band, len(comp_fluxes), jd)
 
             return PhotometryResult(
-                target=target.get("name", ""),
+                target=name,
                 jd=jd,
                 magnitude=mag,
                 uncertainty=uncertainty,
@@ -160,7 +212,7 @@ class VariableStarAnalysis:
             )
         except Exception as exc:
             logger.exception("Photometry failed: %s", exc)
-            return PhotometryResult(target=target.get("name", ""), jd=0, magnitude=99, uncertainty=99, filter_band=filter_band)
+            return failed(f"an unexpected error: {exc}")
 
     # --- AAVSO report (VST-AN-050) ---------------------------------------
 

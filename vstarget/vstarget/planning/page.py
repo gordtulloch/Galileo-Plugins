@@ -568,6 +568,7 @@ class VSTPlanningPage(QWidget):
             return
 
         sections = [c for c, cb in self._section_cbs.items() if cb.isChecked()]
+        logger.info("Downloading AAVSO targets for sections %s", sections)
         if not sections:
             QMessageBox.information(
                 self, "No Sections Selected",
@@ -609,6 +610,7 @@ class VSTPlanningPage(QWidget):
         self.settings.selected_sections = sections
 
     def _on_targets_downloaded(self, targets: list) -> None:
+        logger.info("Downloaded %d AAVSO target(s), %d shown after filters", len(targets), self._var_proxy.rowCount())
         self._var_model.set_targets(targets)
         self._download_btn.setEnabled(True)
         self._download_btn.setText("Submit Query")
@@ -619,6 +621,7 @@ class VSTPlanningPage(QWidget):
         )
 
     def _on_download_error(self, message: str) -> None:
+        logger.warning("AAVSO target download failed: %s", message)
         self._download_btn.setEnabled(True)
         self._download_btn.setText("Submit Query")
         self._show_status("Download failed")

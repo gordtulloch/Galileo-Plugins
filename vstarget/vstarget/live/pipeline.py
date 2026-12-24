@@ -202,6 +202,12 @@ class LivePhotometry:
         except Exception as e:
             logger.warning("Live photometry failed", exc_info=True)
             reading.magnitude, reading.uncertainty, reading.reason = None, None, f"Could not measure: {e}"
+        if reading.ok:
+            logger.info("Live photometry of %s: %.3f +/- %.3f %s from %d comparison stars %s", name,
+                        reading.magnitude, reading.uncertainty, reading.band, reading.comparisons,
+                        " ".join(reading.warnings))
+        else:
+            logger.info("Live photometry of %s: no magnitude: %s", name, reading.reason)
         return reading
 
     async def _measure(self, reading: Reading, raw: np.ndarray, meta: dict, max_adu: float | None) -> None:

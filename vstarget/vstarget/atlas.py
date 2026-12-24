@@ -46,6 +46,7 @@ def _cached(key: str, max_age: float, fetch: Callable[[], list[dict]]) -> list[d
     except (OSError, ValueError):
         saved, age = None, 0.0
     if saved is not None and age < max_age:
+        logger.info("Star Atlas %s: %d star(s) from the cache", key, len(saved))
         return saved
     try:
         stars = fetch()
@@ -55,6 +56,7 @@ def _cached(key: str, max_age: float, fetch: Callable[[], list[dict]]) -> list[d
         logger.warning("Could not update %s; using the copy from before", key, exc_info=True)
         return saved
     try:
+        logger.info("Star Atlas %s: downloaded %d star(s)", key, len(stars))
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(stars), encoding="utf-8")
     except OSError:
