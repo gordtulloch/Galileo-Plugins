@@ -4,6 +4,10 @@ All notable changes to this plugin are documented here ([Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- **The options page saves as you edit it; the Save button is gone.**
+
 ### Fixed
 
 - **The CD matrix is now reported for every solution,** measured at the image centre, not only when Skyshot's reference pixel happens to be there. VSTarget needs it to use Skyshot.

@@ -171,7 +171,7 @@ def _fetch_targets_thread_cls():
                 if code == 401:
                     self.error.emit(
                         "Authentication failed (HTTP 401).\n"
-                        "Please check your API key in Settings."
+                        "Please check your Target Tool API key under Options > Plugins > VSTarget."
                     )
                 elif code == 429:
                     self.error.emit(

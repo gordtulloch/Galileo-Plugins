@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **The options page saves as you edit it; the Save button is gone.** A number or check box change is applied a moment after it settles.
+
+- **The Polar tab matches Galileo's reworked polar alignment (`WCON-450`).** Small errors no longer read as 0.0°: each arrow shows the Master's own distance, or degrees, arcminutes or arcseconds to suit it with an older Master. An adjuster within measurement error says so and has no arrow. A **Verify** button appears where the Master offers it, standing out with the reason when recommended; while verifying the page says so and shows no arrow to follow. The last measured error is shown apart from the live estimate, with ± uncertainty where given, and "complete" needs a current reading the Master calls aligned. The arrows and results now come above the Start and Stop buttons and lead their card, so status text no longer pushes them down, and **Stop** keeps its name instead of turning into **Finish**. With an older Master the page works as before, with finer figures and no Verify button.
+
+### Fixed
+
+- **A chart line no longer disappears when its first value is missing.** A current Master records no HFR for a frame it cannot measure; the History page's HFR chart now starts the line at the first frame that has one.
+
 ## [0.1.2] - 2026-11-29
 
 ### Changed

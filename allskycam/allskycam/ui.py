@@ -187,7 +187,7 @@ class AnimationView(QWidget):
 
 
 class SettingsForm(QWidget):
-    """The plugin's options (ASC-040). Nothing takes effect until Save."""
+    """The plugin's options (ASC-040). Every change is saved and applied as it is made."""
 
     def __init__(self, service: AllSkyService) -> None:
         super().__init__()
@@ -225,14 +225,11 @@ class SettingsForm(QWidget):
         form.addRow("", self.dock_check)
 
         self.test_btn = QPushButton("Test connection")
-        self.save_btn = QPushButton("Save")
-        self.save_btn.setObjectName("AccentButton")
         self.message = QLabel("")
         self.message.setWordWrap(True)
         buttons = QHBoxLayout()
         buttons.addWidget(self.test_btn)
         buttons.addStretch(1)
-        buttons.addWidget(self.save_btn)
 
         layout = QVBoxLayout(self)
         layout.addLayout(form)
@@ -241,16 +238,34 @@ class SettingsForm(QWidget):
         layout.addStretch(1)
 
         self.test_btn.clicked.connect(self._on_test)
-        self.save_btn.clicked.connect(self._on_save)
+        # Applying can restart the animation, so wait for the change to settle.
+        self._apply_timer = QTimer(self)
+        self._apply_timer.setSingleShot(True)
+        self._apply_timer.setInterval(800)
+        self._apply_timer.timeout.connect(self._apply)
         service.test_finished.connect(self._on_test_finished)
         service.config_changed.connect(self._sync_dock_check)
         self.pause_check.toggled.connect(self.sun_spin.setEnabled)
         self.load()
+        for spin in (self.camera_spin, self.interval_spin, self.frames_spin, self.sun_spin, self.fps_spin):
+            spin.setKeyboardTracking(False)
+            spin.valueChanged.connect(lambda _value: self._apply_timer.start())
+        self.url_edit.editingFinished.connect(self._apply_timer.start)
+        self.pause_check.toggled.connect(lambda _on: self._apply_timer.start())
+        self.dock_check.toggled.connect(lambda _on: self._apply_timer.start())
+
+    def hideEvent(self, event) -> None:
+        if self._apply_timer.isActive():        # do not lose a change made just before leaving
+            self._apply_timer.stop()
+            self._apply()
+        super().hideEvent(event)
 
     def _sync_dock_check(self) -> None:
         """The pane's own close button changes this option behind the form's back; mirror it without
         disturbing anything else the user is editing."""
+        self.dock_check.blockSignals(True)
         self.dock_check.setChecked(self._service.config.show_dock)
+        self.dock_check.blockSignals(False)
 
     def load(self) -> None:
         """Show the saved options."""
@@ -295,16 +310,21 @@ class SettingsForm(QWidget):
         self.test_btn.setEnabled(True)
         self._say(message, ok)
 
-    def _on_save(self) -> None:
+    def _apply(self) -> None:
         config = self._gather()
+        problem = ""
         if config.url:
             try:
                 config.url = normalize_base_url(config.url)
             except ValueError as exc:
-                self._say(str(exc), False)
-                return
-        self._service.apply_config(config)
-        self._say("Saved.", True)
+                problem = str(exc)
+                config.url = self._service.config.url       # keep the good address; save the rest
+        if config.to_dict() != self._service.config.to_dict():
+            self._service.apply_config(config)
+            if not problem:
+                self._say("Saved.", True)
+        if problem:
+            self._say(problem, False)
 
 
 class SettingsPage(QWidget):

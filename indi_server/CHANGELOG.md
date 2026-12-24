@@ -2,6 +2,10 @@ All notable changes to this plugin are documented here ([Keep a Changelog](https
 
 ## [Unreleased]
 
+### Changed
+
+- **The options page saves as you edit it; the Save button is gone.**
+
 ## [0.1.1]
 
 ### Fixed

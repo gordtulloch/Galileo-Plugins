@@ -8,6 +8,8 @@ Everything lives in a `skyshot` folder inside Galileo's data folder; the page sh
 
 Because Skyshot takes no hint, the *Search radius* and *Field-of-view hint* options under Options > Solve do not apply to it.
 
+Settings on this page are saved as you make them.
+
 ## Solve mode
 
 Passed to Skyshot's own `--mode` option. *Auto* leaves the choice to Skyshot. *Deep* uses the Deep index, which suits narrow fields (long focal lengths) and needs the Deep download below. *Standard* asks for the ordinary search.
@@ -15,10 +17,6 @@ Passed to Skyshot's own `--mode` option. *Auto* leaves the choice to Skyshot. *D
 ## Solve time limit
 
 How long Skyshot may search before giving up, in seconds. Starting the program and loading the index are not counted, so a solve can take somewhat longer than this in total.
-
-## Save
-
-Stores the settings on this page. Nothing here takes effect until you save.
 
 ## Download Skyshot program
 

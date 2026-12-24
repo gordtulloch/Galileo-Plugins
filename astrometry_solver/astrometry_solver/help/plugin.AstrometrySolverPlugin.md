@@ -6,6 +6,8 @@ Adds two **astrometry.net** plate solvers beside ASTAP. Both were once built int
 
 If you set a solve-field path or an API key in Options > Solve before this plugin existed, it is not carried over; enter it again here.
 
+Settings on this page are saved as you make them.
+
 ## solve-field executable
 
 Path to astrometry.net's `solve-field` program. Leave it blank to find it on your `PATH`. Press **Browse…** to choose it.
@@ -13,7 +15,3 @@ Path to astrometry.net's `solve-field` program. Leave it blank to find it on you
 ## nova.astrometry.net API key
 
 Your key from your profile on nova.astrometry.net. It is stored in Galileo's database and shown as dots. Frames are uploaded as private (not publicly visible, no commercial use, no modifications).
-
-## Save
-
-Stores the settings on this page. Nothing here takes effect until you save.

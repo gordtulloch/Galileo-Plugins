@@ -11,6 +11,7 @@ _FILTER_NAMES = {"U": ("U",), "B": ("B",), "V": ("V",), "R": ("R", "RC"), "I": (
 
 def build_transforms_page() -> object:
     """Return the Transforms panel widget."""
+    from vstarget.see_through import see_through
     from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
     from matplotlib.figure import Figure
     from PySide6.QtCore import QEvent, QObject, Qt, QTimer
@@ -386,4 +387,5 @@ def build_transforms_page() -> object:
     _refresh_sessions()
     _refresh_pier()
     _draw()
+    see_through(page)
     return page

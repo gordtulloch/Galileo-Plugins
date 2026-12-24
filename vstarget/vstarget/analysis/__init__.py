@@ -119,6 +119,7 @@ class VariableStarAnalysis:
             except Exception:
                 px, py = data.shape[1] / 2, data.shape[0] / 2
 
+            self._photometry.gain = float(hdr.get("EGAIN") or 1.0)
             target_flux, target_err = self._photometry.measure_star(data, float(px), float(py))
 
             comp_fluxes, comp_mags, comps = [], [], {}
@@ -137,7 +138,7 @@ class VariableStarAnalysis:
                     comps[comp["auid"]] = (float(-2.5 * np.log10(target_flux / f)), comp_mags[-1])
 
             mag, uncertainty = self._photometry.differential_magnitude(
-                target_flux, comp_fluxes, comp_mags
+                target_flux, comp_fluxes, comp_mags, target_err
             )
 
             import datetime

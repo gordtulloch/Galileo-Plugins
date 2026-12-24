@@ -12,6 +12,10 @@ from __future__ import annotations
 context = None
 
 
+#: Opens the Live Photometry pane; set by the analysis plugin when it is activated.
+show_live_photometry = None
+
+
 def current_pier():
     """The selected Pier's ``PierInfo``, or ``None``."""
     getter = getattr(context, "current_pier", None)

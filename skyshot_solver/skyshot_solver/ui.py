@@ -91,10 +91,9 @@ class SettingsPage(QWidget):
         self.where.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.where)
 
-        self.save_btn = QPushButton("Save")
-        self.save_btn.setObjectName("AccentButton")
-        self.save_btn.clicked.connect(self.save)
-        layout.addWidget(self.save_btn)
+        self.mode_combo.currentIndexChanged.connect(lambda _index: self.save())
+        self.deadline_spin.setKeyboardTracking(False)
+        self.deadline_spin.valueChanged.connect(lambda _value: self.save())
 
         row = QHBoxLayout()
         self.engine_btn = QPushButton("Download Skyshot program")
@@ -166,11 +165,12 @@ class SettingsPage(QWidget):
         self._settings.mode = self.mode_combo.currentData()
         self._settings.deadline_s = self.deadline_spin.value()
         self.refresh_status()
-        self.detail.setText("Saved.")
+        if not self._busy:                      # a running download owns the detail line
+            self.detail.setText("Saved.")
 
     def _set_busy(self, busy: bool) -> None:
         self._busy = busy
-        for btn in (self.full_btn, self.deep_btn, self.check_btn, self.save_btn, self.open_btn):
+        for btn in (self.full_btn, self.deep_btn, self.check_btn, self.open_btn):
             btn.setEnabled(not busy)
         self.engine_btn.setEnabled(not busy and engine.build_for(engine.current_target()) is not None)
         self.cancel_btn.setEnabled(busy)

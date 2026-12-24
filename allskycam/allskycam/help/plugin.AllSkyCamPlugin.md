@@ -2,6 +2,8 @@
 
 Shows the newest image from an indi-allsky all-sky camera on your network, as a still picture and as an animation of the last few images. The page has two tabs, **Latest** and **Animation**; the options are under **Options > AllSkyCam**. Galileo keeps fetching in the background, so the animation fills up while you work elsewhere.
 
+Changes are saved and applied as you make them; changing the server address or camera number starts the animation over.
+
 ## Fetch now
 
 Downloads the newest image straight away instead of waiting for the next scheduled check. It does nothing while the plugin is not configured, or while a download is already running.
@@ -41,10 +43,6 @@ Opens the animation in a pane docked to the Galileo window, so it stays visible 
 ## Test connection
 
 Tries the address and camera number currently in the form, without saving them, and reports whether an image came back or what went wrong. A web page coming back instead of an image usually means the address is not the indi-allsky root, or that indi-allsky requires a login.
-
-## Save
-
-Applies and stores all of the options on this tab. Changing the server address or camera number starts the animation over.
 
 ## Publish on Dashboard
 

@@ -3,17 +3,13 @@
 
 Plans variable-star observations from the AAVSO Target Tool. The left side lists the targets you can choose from, the right side is your observation plan for the night. Download targets, narrow the list, add the ones you want to the plan, then turn the plan into a session on **Planning > Sessions**.
 
-## Settings
-
-Your AAVSO API key and observer code, the observing limits (minimum target altitude and the Sun altitude for dusk/dawn) and capture defaults. The telescope is the selected Pier's and the location is its Observatory's, both chosen in Galileo's top bar and shown in the status bar.
-
 ## Sections
 
 Shows or hides the AAVSO observing sections. It starts hidden; the ticks still apply while it is.
 
 ## Submit Query
 
-Fetches targets from the AAVSO Target Tool for the ticked sections and replaces the list below. It needs the API key from **Settings**.
+Fetches targets from the AAVSO Target Tool for the ticked sections and replaces the list below. It needs your Target Tool API key, entered under Options > Plugins > VSTarget.
 
 ## All
 
