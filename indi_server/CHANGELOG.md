@@ -2,9 +2,16 @@ All notable changes to this plugin are documented here ([Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.2.0]
+
+### Added
+
+- **macOS packages (`ISRV-BIN-040`, `-050`, `-060`, `-090`).** On a Mac the plugin now offers the `mac` package, installs it in `~/.indiserver` and shows no administrator command: a macOS package has no USB rules, firmware or system libraries to install. Where the one published build does not fit (another processor type such as Intel instead of Apple silicon, an older macOS, or a different Linux release), the panel says so in plain words and downloads nothing.
+
 ### Changed
 
 - **The options page saves as you edit it; the Save button is gone.**
+- **The website holds one package per platform and channel, and the plugin picks it by that name.** The folders are `mac`, `linux_x64` and `linux_rpi` (any ARM Linux, for Raspberry Pi OS), each with `-stable` and `-latest` (the Nightly channel). A new build replaces the one there, so a package can no longer be chosen by Linux release and processor from a list: the index entry says which release it was built on, and the plugin tells you if that is not yours. Index entries now carry a `slot` (and, for macOS, `min_macos`); entries without one are ignored.
 
 ## [0.1.1]
 

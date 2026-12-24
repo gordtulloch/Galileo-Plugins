@@ -258,8 +258,11 @@ class Service:
         if entry is None:                                       # ISRV-BIN-090
             other = "nightly" if channel == "stable" else "stable"
             hint = f" A {other} package is available: change the release channel." if index.select(other, host) else ""
-            return PackageStatus(text=f"No {channel} package is published for {host.os_id} {host.os_version} "
+            return PackageStatus(text=f"No {channel} package is published for {host.target.replace('_', ' ')} "
                                       f"({host.arch}).{hint}{offline}")
+        problem = entry.incompatibility(host)
+        if problem:                                             # ISRV-BIN-090: one build per slot, so say why not
+            return PackageStatus(text=f"The {channel} package ({entry.version}) is {problem}, so it was not used.{offline}")
         message = packages.update_message(installed, channel, entry)
         offered = f"{channel.title()} {entry.version}, {entry.size / 1e6:.0f} MB, is available."
         if not download:

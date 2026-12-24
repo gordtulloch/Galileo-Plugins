@@ -27,7 +27,7 @@ pytestmark = pytest.mark.skipif(shutil.which("ssh-keygen") is None, reason="ssh-
 
 HOST = Host("linux", "ubuntu", "26.04", "amd64")
 URL = "https://example.test/indi/index.json"
-NAME = "galileo-indi-2.2.5-202611290000-ubuntu26.04-amd64"
+NAME = "galileo-indi-linux_x64-stable"
 
 
 def tc(number):
@@ -64,9 +64,13 @@ def make_package(*members: tuple[str, bytes], symlink: str = "") -> bytes:
 
 
 def bundle(data: bytes, **changes) -> dict:
+    """An index entry for the linux_x64 slot of its channel, unless *changes* say otherwise."""
+    channel = changes.get("channel", "stable")
+    slot = changes.get("slot", f"linux_x64-{'stable' if channel == 'stable' else 'latest'}")
+    name = f"galileo-indi-{slot}"
     entry = {"channel": "stable", "version": "2.2.5", "build": "202611290000", "platform": "linux",
-             "os": "ubuntu-26.04", "arch": "amd64", "file": f"{NAME}.tar.gz", "size": len(data),
-             "sha256": hashlib.sha256(data).hexdigest(), "path": f"2.2.5/{NAME}.tar.gz"}
+             "os": "ubuntu-26.04", "arch": "amd64", "slot": slot, "file": f"{name}.tar.gz", "size": len(data),
+             "sha256": hashlib.sha256(data).hexdigest(), "path": f"{slot}/{name}.tar.gz"}
     return entry | changes
 
 
@@ -164,19 +168,49 @@ def test_tc_isrv_bin_050_cached_index_is_verified_when_offline(store, web):
         store.load_index()
 
 
+MAC = Host("darwin", "macos", "15", "arm64")
+PI = Host("linux", "debian", "13", "arm64")
+
+
+def mac_bundle(data: bytes, **changes) -> dict:
+    return bundle(data, slot="mac-stable", platform="darwin", os="macos-14", arch="arm64", min_macos="14",
+                  **changes)
+
+
 @tc("BIN-040")
-def test_tc_isrv_bin_040_selection_matches_channel_release_and_architecture():
-    """ISRV-BIN-040: the newest build for exactly this channel, release and architecture."""
+def test_tc_isrv_bin_040_selection_is_by_slot_and_newest_build_wins():
+    """ISRV-BIN-040: one slot per platform and channel (mac, linux_x64 or linux_rpi; stable or latest)."""
     data = make_package()
     index = Index.parse(json.dumps({"schema": 1, "serial": 1, "bundles": [
-        bundle(data), bundle(data, build="202612010000"), bundle(data, build="202701010000", arch="arm64"),
-        bundle(data, build="202702010000", os="debian-13"), bundle(data, channel="nightly"),
+        bundle(data), bundle(data, build="202612010000"), bundle(data, slot="linux_rpi-stable", arch="arm64"),
+        mac_bundle(data), bundle(data, channel="nightly"),
         bundle(data, path="../../etc/x.tar.gz"), bundle(data, path=f"https://evil/{NAME}.tar.gz"),
-        bundle(data, file="../x.tar.gz"), bundle(data, size=-1), {"junk": 1},
+        bundle(data, file="../x.tar.gz"), bundle(data, size=-1), bundle(data, slot="bogus-stable"),
+        bundle(data, slot="linux_x64-../x"), bundle(data, min_macos="x"), {k: v for k, v in bundle(data).items() if k != "slot"},
+        {"junk": 1},
     ]}).encode())
     assert len(index.entries) == 5
     assert index.select("stable", HOST).build == "202612010000"
-    assert index.select("stable", Host("linux", "ubuntu", "24.04", "amd64")) is None
+    assert index.select("nightly", HOST).slot == "linux_x64-latest"
+    assert index.select("stable", PI).slot == "linux_rpi-stable"
+    assert index.select("stable", MAC).slot == "mac-stable"
+    assert index.select("nightly", MAC) is None
+    assert HOST.slot("nightly") == "linux_x64-latest" and MAC.slot("stable") == "mac-stable"
+    assert Host("linux", "ubuntu", "26.04", "riscv64").slot("stable") == ""
+
+
+@tc("BIN-090")
+def test_tc_isrv_bin_090_a_slot_holds_one_build_so_a_mismatch_is_reported():
+    """ISRV-BIN-090: the build in the slot may be for another release, processor or macOS version."""
+    data = make_package()
+    linux, mac = Index.parse(json.dumps({"schema": 1, "serial": 1, "bundles": [bundle(data), mac_bundle(data)]}).encode()).entries
+    assert linux.incompatibility(HOST) == ""
+    assert "ubuntu-26.04" in linux.incompatibility(Host("linux", "ubuntu", "24.04", "amd64"))
+    assert "processors" in linux.incompatibility(Host("linux", "ubuntu", "26.04", "arm64"))
+    assert mac.incompatibility(MAC) == ""
+    assert "macOS 14 or newer" in mac.incompatibility(Host("darwin", "macos", "13", "arm64"))
+    assert "Apple silicon" in mac.incompatibility(Host("darwin", "macos", "15", "amd64"))
+    assert "Intel" in mac.incompatibility(Host("darwin", "macos", "15", "amd64"))
 
 
 @tc("BIN-040")
@@ -228,7 +262,7 @@ def test_tc_isrv_bin_040_unsafe_archive_is_not_unpacked(store, members, symlink)
     store.folder.mkdir(parents=True)
     package = store.folder / f"{NAME}.tar.gz"
     package.write_bytes(data)
-    entry = Entry(**{k: bundle(data)[k] for k in Entry.__dataclass_fields__})
+    entry = Entry(**{k: v for k, v in bundle(data).items() if k in Entry.__dataclass_fields__})
     with pytest.raises(PackageError, match="unsafe"):
         store.unpack(package, entry)
     assert not (store.folder / NAME).exists()
@@ -288,6 +322,16 @@ def test_tc_isrv_bin_060_system_step_is_needed_until_it_has_run_for_this_build(t
     assert not packages.system_setup_needed(None, tmp_path)
 
 
+@tc("BIN-060")
+def test_tc_isrv_bin_060_macos_has_no_system_step(tmp_path):
+    """ISRV-BIN-060: a macOS package has no root step, so none is ever shown."""
+    (tmp_path / "package.env").write_text("CHANNEL=stable\nVERSION=2.2.5\nBUILD=202611281807\nOS_ID=macos\n")
+    installed = packages.installed_package(tmp_path)
+    assert installed.os_id == "macos"
+    assert not packages.system_setup_needed(installed, tmp_path / "none")
+    assert packages.system_setup_needed(packages.Installed("stable", "2.2.5", "1"), tmp_path / "none")
+
+
 @tc("BIN-140")
 def test_tc_isrv_bin_140_without_sudo_or_membership():
     """ISRV-BIN-140"""
@@ -313,7 +357,7 @@ def test_tc_isrv_bin_080_installed_package_and_updates(tmp_path):
     (tmp_path / "package.env").write_text("CHANNEL=stable\nVERSION=2.2.5\nBUILD=202611281807\n")
     installed = packages.installed_package(tmp_path)
     assert installed.build_date == "2026-11-28 18:07 UTC"
-    newer = Entry("stable", "2.2.6", "202612010000", "ubuntu-26.04", "amd64", "f", 1, "0", "f")
+    newer = Entry("stable", "2.2.6", "202612010000", "ubuntu-26.04", "amd64", "f", 1, "0", "f", "linux_x64-stable")
     assert "newer build" in packages.update_message(installed, "stable", newer)
     assert "not the channel" in packages.update_message(installed, "nightly", newer)
 
@@ -379,7 +423,36 @@ def test_tc_isrv_bin_090_discovery_only_mode_says_why(store, web, store_values):
     web.publish([bundle(make_package(), channel="nightly")])
     status = _prepare(store, store_values)
     assert "No stable package" in status.text and "nightly package is available" in status.text
-    assert "Linux only" in _prepare(store, store_values, host=Host("darwin", arch="arm64")).text
+    assert "Linux and macOS only" in _prepare(store, store_values, host=Host("win32", arch="amd64")).text
+    assert "no Galileo INDI package for riscv64" in _prepare(store, store_values,
+                                                              host=Host("linux", "debian", "13", "riscv64")).text
+
+
+@tc("BIN-090")
+def test_tc_isrv_bin_090_a_package_for_another_release_is_not_used(store, web, store_values, monkeypatch):
+    """ISRV-BIN-090: say why the one published build does not fit, and download nothing."""
+    data = make_package()
+    web.publish([bundle(data, os="debian-12")], package=data)
+    monkeypatch.setattr(packages, "install_user", lambda folder: pytest.fail("installed a package that does not fit"))
+    status = _prepare(store, store_values)
+    assert "debian-12" in status.text and "ubuntu-26.04" in status.text and "not used" in status.text
+    assert not [url for url in web.fetched if url.endswith(".tar.gz")]
+
+
+@tc("BIN-050")
+def test_tc_isrv_bin_050_a_mac_package_installs_without_a_system_step(store, web, store_values, monkeypatch):
+    """ISRV-BIN-050/060: macOS offers the mac-stable package, has one archive and shows no root command."""
+    name = "galileo-indi-mac-stable"
+    data = make_package((f"{name}/install.sh", b"#!/bin/sh\n"), (f"{name}/payload.tar", b"p"),
+                        (f"{name}/package.env", b"CHANNEL=stable\nOS_ID=macos\n"))
+    web.publish([mac_bundle(data)], package=data)
+    installed = []
+    monkeypatch.setattr(packages, "install_user", installed.append)
+    monkeypatch.setattr(packages, "installed_package",
+                        lambda *a: packages.Installed("stable", "2.2.5", "1", "macos"))
+    ready = _prepare(store, store_values, host=MAC)
+    assert "installed" in ready.text and len(installed) == 1
+    assert ready.commands.sudo + ready.commands.root == "" and "administrator" not in ready.text
 
 
 @tc("BIN-130")

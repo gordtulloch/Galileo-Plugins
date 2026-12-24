@@ -58,7 +58,7 @@ Starts the server automatically, unless one is already running on the port.
 
 ## Release channel
 
-**Stable** is the latest INDI release. **Nightly** is built from the newest INDI source, which is not reviewed before it is built. Only one channel is installed at a time; installing the other replaces it.
+**Stable** is the latest INDI release. **Nightly** (the website calls it *latest*) is built from the newest INDI source, which is not reviewed before it is built. Only one channel is installed at a time; installing the other replaces it.
 
 ## Package web address
 
@@ -66,11 +66,11 @@ Where the list of Galileo INDI packages is read from. Leave it as it is unless y
 
 ## Check for updates
 
-Reads the package list and says what is installed and what is offered for your Linux release and processor.
+Reads the package list and says what is installed and what is offered for your computer: one package for macOS, for Linux on x86-64, or for Linux on ARM (Raspberry Pi). If that package was built for another Linux release, another processor type or a newer macOS than yours, it says so.
 
 ## Download package
 
-Downloads the package for your release channel, checks its signature, size and checksum, and installs it for you, in a folder of your own. No password is needed for that. A package already downloaded is checked again, not downloaded again. If cameras and other USB devices need the system step, its command is shown; Galileo never runs that command itself. Stop the INDI server first: it is not replaced while it is running.
+Downloads the package for your release channel, checks its signature, size and checksum, and installs it for you, in a folder of your own. No password is needed for that. A package already downloaded is checked again, not downloaded again. On Linux, if cameras and other USB devices need the system step, its command is shown (macOS has no such step); Galileo never runs that command itself. Stop the INDI server first: it is not replaced while it is running.
 
 ## Cancel
 
@@ -110,4 +110,4 @@ Puts the system uninstall command on the clipboard.
 
 ## When no package is offered
 
-Packages are built for particular Linux releases and processors (Debian 12 and 13 and Ubuntu 26.04 first). Other systems, including macOS, have none yet.
+There is one package each for macOS, Linux on x86-64 and Linux on ARM (Raspberry Pi), per channel, and each was built on one operating system release and processor type: a Linux package for one Debian or Ubuntu release, a Mac package for Apple silicon or Intel and a macOS version. If yours is different, the panel says what the package was built for, and nothing is downloaded. Other systems have no package.

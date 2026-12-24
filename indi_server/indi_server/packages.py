@@ -3,6 +3,10 @@
 
 """The Galileo INDI package: signed index, download, verification and install (ISRV-BIN).
 
+The website holds one package per *slot*: ``mac-stable``, ``mac-latest``, ``linux_x64-stable``,
+``linux_x64-latest``, ``linux_rpi-stable`` and ``linux_rpi-latest``. A new build replaces the one in its
+slot, so the signed index (not the file name) says which version and build a slot holds.
+
 The package installs in the user's own ``~/.indiserver``, by its own installer run as the user. Nothing
 here runs a privileged command: the one step that needs root (runtime libraries, USB rules, firmware) is
 given to the user as a command. The order is fixed: the index signature is checked before the index is
@@ -41,10 +45,12 @@ IDENTITY = "galileo-indi"
 NAMESPACE = "galileo-indi-index"
 
 CHANNELS = ("stable", "nightly")
+SLOT_SUFFIX = {"stable": "stable", "nightly": "latest"}      # the website calls the nightly channel "latest"
 _MAX_INDEX_BYTES = 1024 * 1024
 _MAX_PACKAGE_BYTES = 4 * 1024 ** 3
 _TIMEOUT_S = 30
 _NAME_RE = re.compile(r"^galileo-indi-[A-Za-z0-9._+-]+\.tar\.gz$")
+_SLOT_RE = re.compile(r"^(mac|linux_x64|linux_rpi)-(stable|latest)$")
 _LOOPBACK = {"localhost", "127.0.0.1", "::1"}
 
 
@@ -89,13 +95,16 @@ def machine_arch() -> str:
 @dataclass(frozen=True)
 class Host:
     """What decides which package fits this computer."""
-    system: str = "linux"       # sys.platform
+    system: str = "linux"       # sys.platform: "linux" or "darwin"
     os_id: str = ""
-    os_version: str = ""
-    arch: str = ""
+    os_version: str = ""        # Linux: VERSION_ID; macOS: the major version
+    arch: str = ""              # amd64, arm64, armhf
 
     @classmethod
     def detect(cls) -> Host:
+        if sys.platform == "darwin":
+            return cls(system="darwin", os_id="macos", os_version=platform.mac_ver()[0].split(".")[0],
+                       arch=machine_arch())
         if not sys.platform.startswith("linux"):
             return cls(system=sys.platform, arch=machine_arch())
         release = read_os_release()
@@ -106,13 +115,38 @@ class Host:
     def os_name(self) -> str:
         return f"{self.os_id}-{self.os_version}"
 
+    @property
+    def target(self) -> str:
+        """Which family of packages fits: ``mac``, ``linux_x64`` or ``linux_rpi`` (any ARM Linux), or ``""``."""
+        if self.system == "darwin":
+            return "mac"
+        if self.system == "linux":
+            if self.arch in ("amd64", "x86_64"):
+                return "linux_x64"
+            if self.arch in ("arm64", "armhf", "armel"):
+                return "linux_rpi"
+        return ""
+
+    def slot(self, channel: str) -> str:
+        """The website folder holding the package for this computer and *channel*."""
+        return f"{self.target}-{SLOT_SUFFIX.get(channel, channel)}" if self.target else ""
+
     def unsupported_reason(self) -> str:
         """Why no package can ever apply here, or ``""`` (the index decides the rest)."""
-        if self.system != "linux":
-            return "Galileo INDI packages are built for Linux only."
-        if not self.os_id or not self.os_version:
+        if self.system not in ("linux", "darwin"):
+            return "Galileo INDI packages are built for Linux and macOS only."
+        if self.system == "linux" and (not self.os_id or not self.os_version):
             return "The Linux release could not be identified from /etc/os-release."
+        if not self.target:
+            return f"There is no Galileo INDI package for {self.arch or 'this'} processors."
         return ""
+
+
+def arch_label(system: str, arch: str) -> str:
+    """How a person names a processor type."""
+    if system == "darwin":
+        return {"arm64": "Apple silicon", "amd64": "Intel"}.get(arch, arch)
+    return {"amd64": "x86-64", "arm64": "ARM 64-bit", "armhf": "ARM 32-bit"}.get(arch, arch)
 
 
 # --- the signed index --------------------------------------------------------------
@@ -129,17 +163,36 @@ class Entry:
     size: int
     sha256: str
     path: str
+    slot: str = ""              # website folder: mac-stable, linux_x64-latest, ...
+    min_macos: str = ""         # macOS packages: the oldest macOS major version they run on
+
+    def incompatibility(self, host: Host) -> str:
+        """Why this slot's one published build does not fit *host*, or ``""`` (ISRV-BIN-040/090).
+
+        A slot holds a single build, made on one processor type and one operating system release."""
+        if self.arch != host.arch:
+            return (f"built for {arch_label(host.system, self.arch)} processors, "
+                    f"and this computer has {arch_label(host.system, host.arch)}")
+        if host.system == "darwin":
+            if self.min_macos.isdigit() and host.os_version.isdigit() and int(host.os_version) < int(self.min_macos):
+                return f"built for macOS {self.min_macos} or newer, and this is macOS {host.os_version}"
+        elif self.os != host.os_name:
+            return f"built for {self.os}, and this is {host.os_name}"
+        return ""
 
 
 def _entry(raw: dict) -> Entry | None:
     """A well-formed entry, or ``None``: even a signed value must not name a path outside the index."""
     try:
-        entry = Entry(**{k: raw[k] for k in Entry.__dataclass_fields__})
+        entry = Entry(**{k: raw[k] for k in Entry.__dataclass_fields__ if k != "min_macos"},
+                      min_macos=str(raw.get("min_macos", "")))
     except (KeyError, TypeError):
         return None
     parts = entry.path.split("/") if isinstance(entry.path, str) else []
     ok = (
-        all(isinstance(getattr(entry, k), str) for k in ("channel", "version", "build", "os", "arch", "file", "sha256"))
+        all(isinstance(getattr(entry, k), str) for k in ("channel", "version", "build", "os", "arch", "file", "sha256", "slot"))
+        and bool(_SLOT_RE.match(entry.slot))
+        and (not entry.min_macos or entry.min_macos.isdigit())
         and isinstance(entry.size, int) and 0 < entry.size <= _MAX_PACKAGE_BYTES
         and bool(_NAME_RE.match(entry.file))
         and bool(re.fullmatch(r"[0-9a-f]{64}", entry.sha256))
@@ -167,9 +220,9 @@ class Index:
             raise PackageError(f"The package index could not be read: {exc}") from exc
 
     def select(self, channel: str, host: Host) -> Entry | None:
-        """The newest build of *channel* for this release and architecture."""
-        matching = [e for e in self.entries
-                    if e.channel == channel and e.os == host.os_name and e.arch == host.arch]
+        """The package in this computer's slot for *channel*; ``Entry.incompatibility`` says whether it fits."""
+        slot = host.slot(channel)
+        matching = [e for e in self.entries if slot and e.slot == slot]
         return max(matching, key=lambda e: e.build, default=None)
 
 
@@ -234,6 +287,7 @@ class Installed:
     channel: str
     version: str
     build: str
+    os_id: str = ""
 
     @property
     def build_date(self) -> str:
@@ -247,6 +301,8 @@ def system_setup_build(system_dir: Path = SYSTEM_DIR) -> str:
 
 
 def system_setup_needed(installed: Installed | None, system_dir: Path = SYSTEM_DIR) -> bool:
+    if installed is not None and installed.os_id == "macos":     # macOS has no root step
+        return False
     return installed is not None and system_setup_build(system_dir) != installed.build
 
 
@@ -254,7 +310,7 @@ def installed_package(state_dir: Path = STATE_DIR) -> Installed | None:
     values = read_os_release(state_dir / "package.env")       # same KEY=value format
     if not values.get("VERSION"):
         return None
-    return Installed(values.get("CHANNEL", ""), values["VERSION"], values.get("BUILD", ""))
+    return Installed(values.get("CHANNEL", ""), values["VERSION"], values.get("BUILD", ""), values.get("OS_ID", ""))
 
 
 def update_message(installed: Installed | None, chosen: str, offered: Entry | None) -> str:
@@ -489,7 +545,9 @@ class PackageStore:
             raise
         if not (destination / "install.sh").is_file():
             raise PackageError("The package holds no installer.")
-        if not all((destination / part).is_file() for part in ("payload.tar", "system.tar")):
+        # A macOS package has no root step, so no system.tar.
+        macos = read_os_release(destination / "package.env").get("OS_ID") == "macos"
+        if not all((destination / part).is_file() for part in (("payload.tar",) if macos else ("payload.tar", "system.tar"))):
             shutil.rmtree(destination, ignore_errors=True)
             raise PackageError("This is an older kind of package, made for /opt, which this plugin does not install. "
                                "A newer build is needed.")
