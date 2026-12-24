@@ -170,6 +170,18 @@ def test_probe_free_port():
 # -- supervision ------------------------------------------------------------------------
 
 @tc("PROC-020")
+@pytest.mark.parametrize(("platform", "expected"), [("darwin", True), ("linux", False)])
+def test_tc_isrv_proc_020_macos_server_gets_indiprefix_for_driver_firmware(sup, system, monkeypatch, platform, expected):
+    """ISRV-PROC-020: on macOS the QHY driver finds its firmware under $INDIPREFIX, the package's own folder."""
+    monkeypatch.setattr(sv.sys, "platform", platform)
+    monkeypatch.delenv("INDIPREFIX", raising=False)
+    sup.start()
+    assert ("INDIPREFIX" in system.env) is expected
+    if expected:
+        assert system.env["INDIPREFIX"] == str(sup.install.bin_dir.parent)
+
+
+@tc("PROC-020")
 def test_tc_isrv_proc_020_start_with_port_fifo_and_drivers(sup, system, store_values):
     """ISRV-PROC-020 / ISRV-DRV-030: selected drivers are passed; a missing one is reported, not dropped."""
     store_values["drivers"] = ["indi_simulator_ccd", "indi_gone"]

@@ -2,6 +2,12 @@ All notable changes to this plugin are documented here ([Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.2.2]
+
+### Fixed
+
+- **QHY cameras on a Mac can load their firmware.** On macOS the QHY driver looks for it under `$INDIPREFIX/Contents/Resources/DriverSupport/qhy/firmware`, so the plugin now sets `INDIPREFIX` to the package's folder when it starts `indiserver` on a Mac. The macOS package keeps the firmware there.
+
 ## [0.2.1]
 
 ### Changed

@@ -19,6 +19,7 @@ import logging
 import os
 import shutil
 import subprocess
+import sys
 import time
 from collections import deque
 from collections.abc import Callable
@@ -245,6 +246,10 @@ class Supervisor:
         argv = [str(install.server), "-v", "-p", str(self.port), "-f", str(self.fifo_path),
                 *(d for d in selected if d not in self.missing)]
         env = dict(os.environ, PATH=self._driver_path(install))
+        if sys.platform == "darwin":
+            # The QHY driver loads camera firmware from $INDIPREFIX/Contents/Resources/... on macOS;
+            # the package keeps it there, under its own folder.
+            env["INDIPREFIX"] = str(install.bin_dir.parent)
         try:
             self.system.make_fifo(self.fifo_path)
             self.log.add(f"[Galileo] Starting: {' '.join(argv)}")
