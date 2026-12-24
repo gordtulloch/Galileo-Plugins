@@ -173,6 +173,15 @@ class LivePhotometry:
         self._comps: dict[tuple[str, str], list[dict]] = {}
         self._fields: dict[tuple, _Field] = {}
 
+    async def position(self, target: str) -> tuple[float, float] | None:
+        """Where *target* is, ``(ra, dec)`` in degrees; ``None`` if SIMBAD does not know it."""
+        if target not in self._positions:
+            found = await self._lookup(target)
+            if found is None:
+                return None
+            self._positions[target] = found
+        return self._positions[target]
+
     def forget(self) -> None:
         self._positions.clear()
         self._comps.clear()
