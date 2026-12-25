@@ -29,10 +29,14 @@ def valid_driver_name(name: str) -> bool:
 class Driver:
     executable: str
     group: str
-    labels: list[str] = field(default_factory=list)
+    labels: list[str] = field(default_factory=list)     # every device this program serves
+    name: str = ""                                       # INDI's own name for the driver
+    groups: dict[str, str] = field(default_factory=dict)  # device label -> category
 
     @property
     def title(self) -> str:
+        if self.name in self.labels:
+            return self.name
         if not self.labels:
             return self.executable
         more = f" (+{len(self.labels) - 1} more)" if len(self.labels) > 1 else ""
@@ -67,8 +71,10 @@ def load(data_dir: Path) -> list[Driver]:
                     continue
                 entry = drivers.setdefault(executable, Driver(executable, group.get("group") or "Other"))
                 label = (device.get("label") or "").strip()
+                entry.name = entry.name or (node.get("name") or "").strip()
                 if label and label not in entry.labels:
                     entry.labels.append(label)
+                    entry.groups[label] = group.get("group") or "Other"
     return sorted(drivers.values(), key=lambda d: (d.group.lower(), d.title.lower()))
 
 
@@ -78,3 +84,17 @@ def grouped(drivers: Iterable[Driver], search: str = "") -> dict[str, list[Drive
         if driver.matches(search):
             groups.setdefault(driver.group, []).append(driver)
     return groups
+
+
+def devices(drivers: Iterable[Driver], search: str = "") -> dict[str, list[tuple[str, Driver]]]:
+    """``category -> [(device name, its driver)]``, every device by name as Ekos lists them: one program
+    often serves several (the telescope simulator's also runs real mounts)."""
+    wanted = search.strip().lower()
+    found: dict[str, list[tuple[str, Driver]]] = {}
+    for driver in drivers:
+        for label in driver.labels or [driver.executable]:
+            group = driver.groups.get(label, driver.group)
+            if not wanted or any(wanted in value.lower() for value in (label, group, driver.executable)):
+                found.setdefault(group, []).append((label, driver))
+    return {group: sorted(rows, key=lambda row: row[0].lower())
+            for group, rows in sorted(found.items(), key=lambda item: item[0].lower())}

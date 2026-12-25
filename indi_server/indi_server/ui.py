@@ -15,6 +15,7 @@ from concurrent.futures import Future
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QFont, QGuiApplication
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QCheckBox,
     QComboBox,
     QFormLayout,
@@ -22,10 +23,13 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QMessageBox,
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
+    QSizePolicy,
     QSpinBox,
     QTreeWidget,
     QTreeWidgetItem,
@@ -33,7 +37,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from indi_server import catalogue, packages, permissions
+from galileo.ui.help import KEY_PROPERTY
+
+from indi_server import catalogue, packages, permissions, starcatalogue
 from indi_server.service import Service
 
 logger = logging.getLogger(__name__)
@@ -94,14 +100,52 @@ class _Waiter(QWidget):
                 then(future.result())
 
 
+def _confirm_if_busy(parent: QWidget, waiter: _Waiter, service: Service, key: str, what: str,
+                     then: Callable[[], object], otherwise: Callable[[], object] = lambda: None) -> None:
+    """Ask before stopping or removing while a connected device is busy (ISRV-PROC-070)."""
+    def decide(busy: list[str]) -> None:
+        if busy and QMessageBox.warning(
+                parent, "Devices are busy",
+                f"These devices are busy: {', '.join(busy)}.\n\n{what} anyway?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            otherwise()
+            return
+        then()
+
+    waiter.wait(service.busy_devices(key), decide)
+
+
+def _half(column: QVBoxLayout) -> QWidget:
+    """One of the picker's two columns. Its contents' preferred widths are ignored, so both get the same."""
+    holder = QWidget()
+    column.setContentsMargins(0, 0, 0, 0)
+    holder.setLayout(column)
+    holder.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
+    return holder
+
+
+def _form() -> QFormLayout:
+    """A form whose fields fill the width. The Mac's style otherwise leaves them small and centred."""
+    form = QFormLayout()
+    form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+    return form
+
+
+def _pier_text(snap) -> str:
+    name = f"Pier “{snap.pier_name}”" if snap.pier_name else "This computer"
+    return f"{name}: port {snap.port}"
+
+
 class ServerPanel(QWidget):
-    """State, Start/Stop, drivers and log (ISRV-UI-010)."""
+    """State, Start/Stop, driver selection and log for the selected Pier's server (ISRV-UI-010)."""
 
     def __init__(self, service: Service, supported: bool = True) -> None:
         super().__init__()
         self._service = service
         self._catalogue: list[catalogue.Driver] = []
         self._tree_key: tuple = ()
+        self._pier: str | None = None
         self._log_revision = -1
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 8, 0, 0)
@@ -111,6 +155,8 @@ class ServerPanel(QWidget):
             return
         self._waiter = _Waiter(self)
 
+        self.pier_label = _label()
+        layout.addWidget(self.pier_label)
         self.state_label = _label()
         self.state_label.setObjectName("CriteriaHeading")
         self.source_label = _label()
@@ -124,7 +170,7 @@ class ServerPanel(QWidget):
         self.permission_label.setVisible(bool(self.permission_label.text()))
         layout.addWidget(self.permission_label)
 
-        self.start_button = _button("Start", lambda: service.start_server())
+        self.start_button = _button("Start", lambda: service.start_server(self._pier))
         self.stop_button = _button("Stop", self.stop_server)
         self.check_button = _button("Check again", self.check_again)
         layout.addLayout(_row(self.start_button, self.stop_button, self.check_button, None))
@@ -141,21 +187,54 @@ class ServerPanel(QWidget):
         self.driver_note = _label()
 
         self.tree = QTreeWidget()
-        self.tree.setHeaderLabels(["Driver", "Program", ""])
-        self.tree.setMinimumHeight(220)
-        self.tree.setColumnWidth(0, 340)
-        self.tree.setColumnWidth(1, 220)
-        self.tree.itemChanged.connect(self._item_changed)
+        self.tree.setHeaderLabels(["Driver", "Program"])
+        self.tree.setMinimumHeight(260)
+        self.tree.setColumnHidden(1, True)          # the program name is in the tooltip
+        self.tree.setHeaderHidden(True)
+        self.tree.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.tree.itemDoubleClicked.connect(self._tree_double_clicked)
+        self.tree.itemSelectionChanged.connect(self._arrows)
+        self.selected_list = QListWidget()
+        self.selected_list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.selected_list.itemDoubleClicked.connect(lambda item: self.remove_drivers([item]))
+        self.selected_list.itemSelectionChanged.connect(self._arrows)
 
-        drivers = QFormLayout()
-        drivers.addRow("Search", self.search_edit)
-        layout.addLayout(drivers)
-        layout.addWidget(self.tree, 3)
-        typed = QFormLayout()
+        self.select_button = _button("▶", self.select_drivers)
+        self.select_button.setToolTip("Add the highlighted drivers to this Pier's server")
+        self.deselect_button = _button("◀", self.remove_drivers)
+        self.deselect_button.setToolTip("Take the highlighted drivers off this Pier's server")
+
+        for widget, help_key in ((self.tree, "Available drivers"),
+                                 (self.selected_list, "Selected drivers"), (self.select_button, "Add selected"),
+                                 (self.deselect_button, "Remove selected")):
+            widget.setProperty(KEY_PROPERTY, help_key)     # which help entry documents it
+        left = QVBoxLayout()
+        left.addWidget(QLabel("Available drivers"))
+        search = _form()
+        search.addRow("Search", self.search_edit)
+        left.addLayout(search)
+        left.addWidget(self.tree, 1)
+        middle = QVBoxLayout()
+        middle.addStretch(1)
+        middle.addWidget(self.select_button)
+        middle.addWidget(self.deselect_button)
+        middle.addStretch(1)
+        right = QVBoxLayout()
+        right.addWidget(QLabel("Selected drivers"))
+        right.addWidget(self.selected_list, 1)
+        self.run_hint = _label()
+        right.addWidget(self.run_hint)
+        picker = QHBoxLayout()
+        picker.addWidget(_half(left), 1)
+        picker.addLayout(middle)
+        picker.addWidget(_half(right), 1)
+        layout.addLayout(picker, 3)
+        typed = _form()
         typed.addRow("Driver program", self.driver_edit)
         layout.addLayout(typed)
         layout.addLayout(_row(self.add_button, self.simulators_button, None))
         layout.addWidget(self.driver_note)
+        self._arrows()
 
         layout.addWidget(QLabel("Server log"))
         self.log_view = QPlainTextEdit()
@@ -185,7 +264,11 @@ class ServerPanel(QWidget):
     # -- showing --------------------------------------------------------------------------
 
     def refresh(self, rebuild: bool = False) -> None:
+        self._service.follow()
         snap = self._service.snapshot()
+        if snap.pier != self._pier:             # another Pier was selected in the top bar
+            self._pier, self._log_revision, rebuild = snap.pier, -1, True
+        self.pier_label.setText(_pier_text(snap))
         self.state_label.setText(f"Server: {_STATE_TEXT.get(snap.state, snap.state)}")
         self.source_label.setText(f"Program: {snap.source}")
         self.address_label.setText(
@@ -205,99 +288,114 @@ class ServerPanel(QWidget):
             notes.append(f"Drivers cannot be added or removed on this server: {snap.driver_problem}")
         if snap.missing:
             notes.append(f"Selected but not installed: {', '.join(snap.missing)}")
+        notes += [f"{driver} is also selected for Pier “{other}”. A camera or other USB driver sees every such "
+                  "device on this computer, so connect only this Pier's own." for driver, other in snap.shared]
         self.driver_note.setText("\n".join(notes))
         self.driver_note.setVisible(bool(notes))
-        for widget in (self.tree, self.add_button, self.simulators_button, self.driver_edit):
+        for widget in (self.tree, self.selected_list, self.add_button, self.simulators_button, self.driver_edit):
             widget.setEnabled(not snap.driver_problem)
         self._catalogue = self._service.drivers()
-        key = (len(self._catalogue), snap.data_dir, snap.selected, snap.running)
+        key = (snap.pier, len(self._catalogue), snap.data_dir, snap.selected, snap.running, snap.missing)
         if rebuild or key != self._tree_key:
             self._tree_key = key
-            self._fill_tree(snap.selected, snap.running)
+            self._fill(snap)
+        self._arrows()
+        idle = bool(snap.selected) and snap.can_start
+        self.run_hint.setText("These drivers are not running. Press Start to run them." if idle else "")
+        self.run_hint.setVisible(idle)
         if snap.log_revision != self._log_revision:
             self._log_revision = snap.log_revision
             self.log_view.setPlainText("\n".join(snap.log))
             bar = self.log_view.verticalScrollBar()
             bar.setValue(bar.maximum())
 
-    def _fill_tree(self, selected: tuple[str, ...], running: tuple[str, ...]) -> None:
+    def _fill(self, snap) -> None:
+        """Left: every driver not chosen, by category. Right: the Pier's drivers."""
+        chosen = list(dict.fromkeys([*snap.selected, *snap.running]))
         search = self.search_edit.text()
-        known = {d.executable for d in self._catalogue}
-        extra = [catalogue.Driver(name, "Not in the driver list", [name])
-                 for name in dict.fromkeys([*selected, *running]) if name not in known]
         groups = (self.tree.topLevelItem(i) for i in range(self.tree.topLevelItemCount()))
         expanded = {g.text(0) for g in groups if g is not None and g.isExpanded()}
         scroll = self.tree.verticalScrollBar().value()
-        self.tree.blockSignals(True)
-        try:
-            self.tree.clear()
-            for group, drivers in catalogue.grouped([*self._catalogue, *extra], search).items():
-                parent = QTreeWidgetItem(self.tree, [group])
-                chosen = False
-                for driver in drivers:
-                    name = driver.executable
-                    on = name in selected or name in running
-                    chosen = chosen or on
-                    item = QTreeWidgetItem(parent, [driver.title, name, "running" if name in running else ""])
-                    item.setData(0, Qt.ItemDataRole.UserRole, name)
-                    item.setToolTip(0, "\n".join(driver.labels))
-                    item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-                    item.setCheckState(0, Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
-                parent.setExpanded(chosen or bool(search) or group in expanded)
-            self.tree.verticalScrollBar().setValue(scroll)
-        finally:
-            self.tree.blockSignals(False)
+        self.tree.clear()
+        available = [d for d in self._catalogue if d.executable not in chosen]
+        for group, rows in catalogue.devices(available, search).items():
+            parent = QTreeWidgetItem(self.tree, [group])
+            parent.setFlags(parent.flags() & ~Qt.ItemFlag.ItemIsSelectable)
+            for label, driver in rows:
+                item = QTreeWidgetItem(parent, [label, driver.executable])
+                item.setData(0, Qt.ItemDataRole.UserRole, driver.executable)
+                item.setToolTip(0, driver.executable)
+            parent.setExpanded(bool(search) or group in expanded)
+        self.tree.verticalScrollBar().setValue(scroll)
+
+        by_name = {d.executable: d for d in self._catalogue}
+        highlighted = {i.data(Qt.ItemDataRole.UserRole) for i in self.selected_list.selectedItems()}
+        self.selected_list.clear()
+        for name in chosen:
+            driver = by_name.get(name)
+            text = driver.title if driver else name
+            if name in snap.running:
+                text += "  (running)"
+            elif name in snap.missing:
+                text += "  (not installed)"
+            item = QListWidgetItem(text, self.selected_list)
+            item.setData(Qt.ItemDataRole.UserRole, name)
+            item.setToolTip(name)
+            item.setSelected(name in highlighted)
+
+    def _arrows(self) -> None:
+        self.select_button.setEnabled(self.tree.isEnabled() and bool(self.tree.selectedItems()))
+        self.deselect_button.setEnabled(self.selected_list.isEnabled() and bool(self.selected_list.selectedItems()))
 
     # -- actions --------------------------------------------------------------------------
 
-    def _confirm_if_busy(self, what: str, then: Callable[[], object], otherwise: Callable[[], object]) -> None:
-        """Ask before stopping or removing while a connected device is busy (ISRV-PROC-070)."""
-        def decide(busy: list[str]) -> None:
-            if busy and QMessageBox.warning(
-                    self, "Devices are busy",
-                    f"These devices are busy: {', '.join(busy)}.\n\n{what} anyway?",
-                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                    QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
-                otherwise()
-                return
-            then()
-
-        self._waiter.wait(self._service.busy_devices(), decide)
-
     def stop_server(self) -> None:
-        self._confirm_if_busy("Stop the server", lambda: self._service.stop_server(), lambda: None)
+        key = self._pier
+        _confirm_if_busy(self, self._waiter, self._service, key, "Stop the server",
+                         lambda: self._service.stop_server(key))
 
     def check_again(self) -> None:
         self._waiter.wait(self._service.check_again(), lambda _result: self.refresh(rebuild=True))
 
-    def set_driver(self, name: str, wanted: bool) -> None:
+    def set_drivers(self, names: list[str], wanted: bool) -> None:
+        if not names:
+            return
+        key = self._pier
+
         def done(problem: str) -> None:
             if problem:
                 QMessageBox.warning(self, "INDI driver", problem)
             self.refresh(rebuild=True)
 
         def apply() -> None:
-            self._waiter.wait(self._service.set_driver(name, wanted), done)
+            self._waiter.wait(self._service.set_drivers(names, wanted, key), done)
 
         if wanted:
             apply()
         else:
-            self._confirm_if_busy(f"Remove {name}", apply, lambda: self.refresh(rebuild=True))
+            _confirm_if_busy(self, self._waiter, self._service, key, f"Remove {', '.join(names)}", apply)
 
-    def _item_changed(self, item: QTreeWidgetItem, column: int) -> None:
+    def select_drivers(self) -> None:
+        self.set_drivers([i.data(0, Qt.ItemDataRole.UserRole) for i in self.tree.selectedItems()
+                          if i.data(0, Qt.ItemDataRole.UserRole)], True)
+
+    def remove_drivers(self, items: list | None = None) -> None:
+        self.set_drivers([i.data(Qt.ItemDataRole.UserRole)
+                          for i in (items or self.selected_list.selectedItems())], False)
+
+    def _tree_double_clicked(self, item: QTreeWidgetItem, _column: int) -> None:
         name = item.data(0, Qt.ItemDataRole.UserRole)
-        if column == 0 and name:
-            self.set_driver(name, item.checkState(0) == Qt.CheckState.Checked)
+        if name:
+            self.set_drivers([name], True)
 
     def add_typed_driver(self) -> None:
         name = self.driver_edit.text().strip()
         if name:
             self.driver_edit.clear()
-            self.set_driver(name, True)
+            self.set_drivers([name], True)
 
     def add_simulators(self) -> None:
-        for name in catalogue.SIMULATORS:
-            self.set_driver(name, True)
+        self.set_drivers(list(catalogue.SIMULATORS), True)
 
 
 class OptionsPage(QWidget):
@@ -316,12 +414,22 @@ class OptionsPage(QWidget):
             layout.addStretch(1)
             return
         settings = service.settings
+        service.follow()
+        self._pier: str | None = None
+        self._waiter = _Waiter(self)
 
         server = QGroupBox("Server")
         form = QFormLayout(server)
+        self.pier_label = _label()
+        form.addRow(self.pier_label)
+        self.state_label = _label()
+        form.addRow(self.state_label)
+        self.start_button = _button("Start", lambda: service.start_server(self._pier))
+        self.stop_button = _button("Stop", self.stop_server)
+        form.addRow(_row(self.start_button, self.stop_button, None))
         self.port_spin = QSpinBox()
         self.port_spin.setRange(1, 65535)
-        self.port_spin.setValue(settings.get("port"))
+        self.port_spin.setValue(service.snapshot().port)
         form.addRow("Port", self.port_spin)
         self.auto_check = QCheckBox("Start the server when Galileo starts")
         self.auto_check.setChecked(settings.get("auto_start"))
@@ -348,7 +456,7 @@ class OptionsPage(QWidget):
         layout.addWidget(package)
 
         self.port_spin.setKeyboardTracking(False)
-        self.port_spin.valueChanged.connect(lambda _value: self.save())
+        self.port_spin.valueChanged.connect(self._port_changed)
         self.auto_check.toggled.connect(lambda _on: self.save())
         self.lifetime_combo.currentIndexChanged.connect(lambda _index: self.save())
         self.url_edit.editingFinished.connect(self.save)
@@ -364,9 +472,21 @@ class OptionsPage(QWidget):
         layout.addWidget(self.progress)
         self.running_note = _label("A server that Galileo started is running. Stop it before installing or removing "
                                    "the package.")
-        self.stop_first_button = _button("Stop server first", lambda: service.stop_server())
+        self.stop_first_button = _button("Stop server first", lambda: service.stop_all())
         layout.addWidget(self.running_note)
         layout.addLayout(_row(self.stop_first_button, None))
+
+        stars = QGroupBox("Guide star catalog (for the CCD and guide simulators)")
+        column = QVBoxLayout(stars)
+        self.stars_label = _label()
+        column.addWidget(self.stars_label)
+        self.stars_download_button = _button("Download star catalog", self.download_stars)
+        self.stars_remove_button = _button("Remove star catalog", self.remove_stars)
+        self.stars_cancel_button = _button("Cancel catalog download", service.cancel_catalogue)
+        column.addLayout(_row(self.stars_download_button, self.stars_remove_button, self.stars_cancel_button, None))
+        self.stars_progress = QProgressBar()
+        column.addWidget(self.stars_progress)
+        layout.addWidget(stars)
 
         commands = QFormLayout()
         self.install_edit, self.install_row = self._command_row(commands, "System setup command",
@@ -422,7 +542,7 @@ class OptionsPage(QWidget):
             url = settings.get("index_url")         # keep the good address; save the rest
         self.url_edit.setText(url)                  # before any warning, so leaving the field cannot repeat it
         changed = False
-        for key, value in (("port", self.port_spin.value()), ("auto_start", self.auto_check.isChecked()),
+        for key, value in (("auto_start", self.auto_check.isChecked()),
                            ("lifetime", self.lifetime_combo.currentData()),
                            ("channel", self.channel_combo.currentData()), ("index_url", url)):
             if settings.get(key) != value:
@@ -433,6 +553,35 @@ class OptionsPage(QWidget):
         if changed:
             self._service.check_again()
             self.refresh()
+
+    def _port_changed(self, port: int) -> None:
+        problem = self._service.set_port(port, self._pier)
+        if problem:
+            self._show_port(self._service.snapshot(self._pier).port)
+            QMessageBox.warning(self, "Port", problem)
+        self.refresh()
+
+    def _show_port(self, port: int) -> None:
+        self.port_spin.blockSignals(True)
+        self.port_spin.setValue(port)
+        self.port_spin.blockSignals(False)
+
+    def stop_server(self) -> None:
+        key = self._pier
+        _confirm_if_busy(self, self._waiter, self._service, key, "Stop the server",
+                         lambda: self._service.stop_server(key))
+
+    def _refresh_server(self) -> None:
+        self._service.follow()
+        snap = self._service.snapshot()
+        if snap.pier != self._pier or not self.port_spin.hasFocus():
+            self._show_port(snap.port)
+        self._pier = snap.pier
+        self.pier_label.setText(_pier_text(snap))
+        self.state_label.setText(f"Server: {_STATE_TEXT.get(snap.state, snap.state)}"
+                                 + (f". {snap.message}" if snap.message else ""))
+        self.start_button.setEnabled(snap.can_start and snap.has_install)
+        self.stop_button.setEnabled(snap.can_stop)
 
     def _channel_changed(self) -> None:
         self._service.settings.set("channel", self.channel_combo.currentData())
@@ -452,7 +601,38 @@ class OptionsPage(QWidget):
         self._service.download_package()
         self.refresh()
 
+    def download_stars(self) -> None:
+        self._service.download_catalogue()
+        self.refresh()
+
+    def remove_stars(self) -> None:
+        self._service.remove_catalogue()
+        self.refresh()
+
+    def _refresh_stars(self) -> None:
+        status, have = self._service.catalogue_status(), self._service.catalogue_installed()
+        if status.busy:
+            text = "Downloading, then unpacking…" if status.total else "Working…"
+        else:
+            text = "Installed." if have else (
+                f"Not installed. Without it the simulated cameras show no stars. The download is "
+                f"{starcatalogue.SIZE / 1e6:.0f} MB and takes about {starcatalogue.UNPACKED_MB} MB on disk.")
+            if status.text:
+                text = f"{status.text}\n{text}"
+            if not self._service.has_gsc():
+                text += ("\nThe installed INDI package has no gsc program to read the catalog with. "
+                         "Download a newer package above.")
+        self.stars_label.setText(text)
+        self.stars_download_button.setEnabled(not status.busy and not have)
+        self.stars_remove_button.setEnabled(not status.busy and have)
+        self.stars_cancel_button.setVisible(status.busy and status.total > 0)
+        self.stars_progress.setVisible(status.busy)
+        self.stars_progress.setRange(0, 1000 if status.total else 0)
+        if status.total:
+            self.stars_progress.setValue(int(1000 * status.done / status.total))
+
     def refresh(self) -> None:
+        self._refresh_stars()
         status = self._service.package_status()
         installed = packages.installed_package()
         text = status.text or packages.update_message(installed, self._service.settings.get("channel"), None)
@@ -476,7 +656,7 @@ class OptionsPage(QWidget):
         self._show_command(self.root_edit, self.root_row, commands.root)
         self._show_command(self.uninstall_edit, self.uninstall_row,
                            "\n".join(c for c in (uninstall.sudo or uninstall.root,) if c))
-        snap = self._service.snapshot()
-        warn = bool((status.folder or installed) and snap.can_stop)          # ISRV-BIN-100
+        self._refresh_server()
+        warn = bool((status.folder or installed) and self._service.any_running())      # ISRV-BIN-100
         self.running_note.setVisible(warn)
         self.stop_first_button.setVisible(warn)

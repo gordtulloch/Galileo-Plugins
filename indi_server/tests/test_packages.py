@@ -374,15 +374,18 @@ def test_tc_isrv_bin_110_shipped_key_is_the_galileo_key():
 class _Supervisor:
     can_stop = False
 
-    def __init__(self, values):
-        self.settings = Settings(values)
-
     def check(self):
         return None
 
 
+def _service(store, store_values, host):
+    service = Service(Settings(store_values), lambda key: _Supervisor(), store, host=host)
+    service.supervisors[""] = _Supervisor()
+    return service
+
+
 def _prepare(store, store_values, download=True, host=HOST, monkeypatch=None):
-    service = Service(_Supervisor(store_values), store, host=host)
+    service = _service(store, store_values, host)
     service._package_task(download=download).result(20)
     return service.package_status()
 
@@ -411,8 +414,8 @@ def test_tc_isrv_bin_100_a_running_server_is_not_replaced(store, web, store_valu
     data = make_package()
     web.publish([bundle(data)], package=data)
     monkeypatch.setattr(packages, "install_user", lambda folder: pytest.fail("installed over a running server"))
-    service = Service(_Supervisor(store_values), store, host=HOST)
-    service.supervisor.can_stop = True
+    service = _service(store, store_values, HOST)
+    service.supervisors[""].can_stop = True
     service._package_task(download=True).result(20)
     assert "running" in service.package_status().text
 

@@ -1,8 +1,14 @@
 # INDI Server
 
-Runs an INDI server (`indiserver`) on this computer, for cameras, mounts and other equipment plugged into it. The server panel is on **Equipment > Control Panel**, on its **INDI Server** tab; the settings are here under **Options > Plugins > INDI Server**. Once the server is running, add your devices on the Equipment pages with driver **INDI**, server `localhost` and port 7624. Linux and macOS only.
+Runs an INDI server (`indiserver`) on this computer, for cameras, mounts and other equipment plugged into it. The server panel is on **Equipment > Control Panel**, on its **INDI Server** tab; the settings are here under **Options > Plugins > INDI Server**. Once the server is running, add your devices on the Equipment pages with driver **INDI**, server `localhost` and the port shown for the Pier. Linux and macOS only.
 
 Settings are saved as you make them. A server that is already running keeps its old port and program until it is stopped and started.
+
+## Piers
+
+Each Pier has its own server, with its own port, selected drivers and log. The page always shows the Pier selected in the top bar. The first Pier gets port 7624 and each Pier added after it the next number up. While a Pier's server is running, its Equipment pages that have nothing saved are filled in with that server.
+
+The first Pier's drivers save their settings (serial port and so on) in `~/.indi` as usual. Every other Pier's drivers keep theirs in a folder of their own, so two Piers with the same driver do not overwrite each other.
 
 ## Server
 
@@ -10,7 +16,7 @@ The state at the top of the panel is one of: **Stopped**; **Starting**; **Runnin
 
 ## Start
 
-Starts `indiserver` with the ticked drivers. If a server already answers on the port it is adopted instead of starting a second one.
+Starts this Pier's `indiserver` with its selected drivers. If a server already answers on the port it is adopted instead of starting a second one.
 
 ## Stop
 
@@ -22,11 +28,25 @@ Looks again for the server program, the driver list and a server already running
 
 ## Search
 
-Shows only drivers whose name, maker, group or program contains what you type.
+Shows only available drivers whose name, maker, group or program contains what you type.
 
-## Driver
+## Available drivers
 
-The drivers installed with the server program, grouped as INDI groups them. Tick one to load it and untick it to unload it. The change happens at once on a running server, and the ticked drivers are loaded the next time the server starts. **running** marks drivers the server has loaded now. On an adopted server this needs its control FIFO; if there is none the list is greyed out and the reason is shown.
+The drivers installed with the server program that this Pier has not selected, grouped by category as INDI groups them. Every device is listed by name, and several can share one program (the tooltip says which), so choosing one takes its namesakes off the left list. Open a category, highlight one or more drivers and press **▶**, or double-click one.
+
+## Selected drivers
+
+The drivers this Pier's server loads when it starts. While the server is stopped they are not running: press **Start**. **(running)** marks those it has loaded now, **(not installed)** those the package no longer has. Highlight drivers and press **◀**, or double-click one, to take them off. A change happens at once on a running server. On an adopted server this needs its control FIFO; if there is none both lists are greyed out and the reason is shown.
+
+A note appears when a driver is also selected for another Pier. That is fine for a mount or focuser on its own serial port, but a camera or other USB driver lists every such device on this computer, on both servers: connect only this Pier's own on the Equipment pages.
+
+## Add selected
+
+The **▶** button: adds the highlighted available drivers to the selected drivers.
+
+## Remove selected
+
+The **◀** button: takes the highlighted drivers off the selected list. If a connected device is busy you are asked first.
 
 ## Driver program
 
@@ -34,11 +54,11 @@ The program name of a driver that is not in the list, such as `indi_asi_ccd`. Ty
 
 ## Add driver
 
-Adds a driver by program name, such as `indi_asi_ccd`, for one that is not in the list. A remote driver can be named as `Device@host:port`.
+Adds a driver by program name to the selected drivers, such as `indi_asi_ccd`, for one that is not in the list. A remote driver can be named as `Device@host:port`.
 
 ## Add simulators
 
-Ticks the telescope, camera, focuser and filter wheel simulators, so you can check that everything works before plugging in hardware.
+Selects the telescope, camera, focuser and filter wheel simulators, so you can check that everything works before plugging in hardware.
 
 ## Server log
 
@@ -46,7 +66,7 @@ What the server and its drivers have printed, newest at the bottom. Messages sta
 
 ## Port
 
-The port the server listens on. INDI's usual port is 7624; if you change it, use the same number on the Equipment pages. The server accepts connections from other computers on your network.
+The port the selected Pier's server listens on. Each Pier needs its own, so one already used by another Pier is refused. The first Pier gets 7624, INDI's usual port. A running server keeps its old port until stopped and started; use the new number on the Equipment pages. The server accepts connections from other computers on your network.
 
 ## Start the server when Galileo starts
 
@@ -107,6 +127,18 @@ Removes the device rules and firmware that the system setup installed, and puts 
 ## Copy system uninstall command
 
 Puts the system uninstall command on the clipboard.
+
+## Download star catalog
+
+The CCD and guide simulators draw their stars from the Hubble Guide Star Catalog. This downloads it (about 236 MB, 300 MB on disk) and only needs doing once. It comes from a mirror on GitHub, because the original archive is no longer served, and is checked against a known checksum. It also needs the `gsc` program, which is part of newer Galileo INDI packages; the page says if yours lacks it. Take a new exposure to see the stars. A server that was started by an earlier version of this plugin must be stopped and started once. Real cameras do not need it.
+
+## Remove star catalog
+
+Deletes the downloaded star catalog.
+
+## Cancel catalog download
+
+Stops the download; nothing is kept.
 
 ## When no package is offered
 

@@ -29,7 +29,7 @@ from galileo.bus import Event, get_bus
 
 from indi_server import discovery
 from indi_server.catalogue import valid_driver_name
-from indi_server.server import System
+from indi_server.server import DEFAULT_PORT, System
 from indi_server.settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -45,7 +45,7 @@ LOG_MAX_BYTES = 2 * 1024 * 1024
 
 
 class IndiServerUp(Event):
-    """``indi_server.up``: payload ``port`` and ``version``."""
+    """``indi_server.up``: payload ``port``, ``version`` and ``pier`` (its key)."""
 
 
 class IndiServerDown(Event):
@@ -107,7 +107,12 @@ class LogTail:
 class Supervisor:
     def __init__(self, settings: Settings, *, fifo: Path, log: Path, system: System | None = None,
                  find_install: Callable[[], discovery.Install | None] | None = None,
-                 clock: Callable[[], float] = time.monotonic, bus=None) -> None:
+                 clock: Callable[[], float] = time.monotonic, bus=None, home: Path | None = None,
+                 star_catalogue: Path | None = None) -> None:
+        """*settings* is one Pier's view (``PierSettings``). *home*, when given, is where this server's drivers
+        keep their saved settings instead of the user's own ``~/.indi``."""
+        self.home = Path(home) if home else None
+        self.star_catalogue = Path(star_catalogue) if star_catalogue else None
         self.settings = settings
         self.system = system or System()
         self.fifo_path = Path(fifo)
@@ -163,7 +168,8 @@ class Supervisor:
 
     def _publish(self, event: type[Event], **payload) -> None:
         version = self.install.version if self.install else ""
-        self._bus.publish(event(source="indi_server", port=self.port, version=version, **payload))
+        self._bus.publish(event(source="indi_server", port=self.port, version=version,
+                                pier=getattr(self.settings, "key", ""), **payload))
 
     def _set_down(self, state: str, message: str) -> None:
         was_up = self._up
@@ -243,14 +249,23 @@ class Supervisor:
         self.missing = [d for d in selected if not self._installed(d, install)]
         for name in self.missing:
             self.log.add(f"[Galileo] Selected driver is not installed: {name}")
-        argv = [str(install.server), "-v", "-p", str(self.port), "-f", str(self.fifo_path),
+        # Every server opens the same local socket unless told otherwise, and on Linux the second one exits.
+        local = ["-u", f"/tmp/indiserver-{self.port}"] if install.local_socket and self.port != DEFAULT_PORT else []
+        argv = [str(install.server), "-v", "-p", str(self.port), *local, "-f", str(self.fifo_path),
                 *(d for d in selected if d not in self.missing)]
         env = dict(os.environ, PATH=self._driver_path(install))
         if sys.platform == "darwin":
             # The QHY driver loads camera firmware from $INDIPREFIX/Contents/Resources/... on macOS;
             # the package keeps it there, under its own folder.
             env["INDIPREFIX"] = str(install.bin_dir.parent)
+        # Where the simulators' gsc looks for its stars. Set even before it is downloaded, so a running server
+        # finds it afterwards; a catalog the user set up themselves is left alone.
+        if self.star_catalogue is not None and "GSCDAT" not in env:
+            env["GSCDAT"] = str(self.star_catalogue)
         try:
+            if self.home is not None:       # drivers save their settings (serial port, ...) under HOME
+                self.home.mkdir(parents=True, exist_ok=True)
+                env["HOME"] = str(self.home)
             self.system.make_fifo(self.fifo_path)
             self.log.add(f"[Galileo] Starting: {' '.join(argv)}")
             self._process = self.system.spawn(argv, env, self.log.path)

@@ -60,7 +60,7 @@ def test_tc_isrv_bin_010_channel_defaults_to_stable_and_is_stored(store_values):
 @pytest.mark.skipif(os.name == "nt", reason="POSIX program names")
 def test_tc_isrv_disc_010_finds_only_the_galileo_package(tmp_path, bin_dir):
     """ISRV-DISC-010: only the package under its own folder is used, whatever else is on PATH."""
-    found = discovery.find_install(prefix=bin_dir.parent, versions=lambda s: "2.2.6")
+    found = discovery.find_install(prefix=bin_dir.parent, usage=lambda s: "INDI Library: 2.2.6")
     assert found == discovery.Install(bin_dir / "indiserver", "2.2.6")
     assert found.describe() == "Galileo INDI package 2.2.6"
     assert str(bin_dir) not in found.describe()
@@ -96,6 +96,22 @@ def test_tc_isrv_drv_010_catalogue_grouped_searchable_and_tolerant(bin_dir, tmp_
     assert drivers[0].labels == ["CCD Simulator", "Guide Simulator"]
     assert list(catalogue.grouped(drivers, "guide")) == ["CCDs"]
     assert catalogue.load(tmp_path / "missing") == []
+
+
+@tc("DRV-050")
+def test_tc_isrv_drv_050_every_device_is_listed_by_name(tmp_path):
+    """ISRV-DRV-050: a program serving several devices lists each; the telescope simulator is not hidden
+    behind the first mount that shares its program."""
+    (tmp_path / "drivers.xml").write_text(
+        '<driversList><devGroup group="Telescopes">'
+        '<device label="iOptron SkyGuider Pro"><driver name="Telescope Simulator">indi_simulator_telescope</driver></device>'
+        '<device label="Telescope Simulator"><driver name="Telescope Simulator">indi_simulator_telescope</driver></device>'
+        '</devGroup></driversList>')
+    drivers = catalogue.load(tmp_path)
+    assert [label for label, _d in catalogue.devices(drivers)["Telescopes"]] == [
+        "iOptron SkyGuider Pro", "Telescope Simulator"]
+    assert [label for label, _d in catalogue.devices(drivers, "telescope sim")["Telescopes"]][-1] == "Telescope Simulator"
+    assert drivers[0].title == "Telescope Simulator"
 
 
 @tc("DRV-040")
@@ -335,8 +351,10 @@ def test_tc_isrv_sup_040_log_is_bounded(tmp_path):
 @tc("NFR-030")
 def test_tc_isrv_nfr_030_work_runs_on_the_service_thread(sup, system):
     """ISRV-NFR-030 / ISRV-PROC-010: the first look and the actions run off the calling thread."""
-    sup.settings.set("auto_start", True)
-    service = Service(sup, store=None)
+    settings = sup.settings
+    settings.set("auto_start", True)
+    sup.settings = settings.pier("")
+    service = Service(settings, lambda key: sup, store=None)
     service.begin()
     try:
         assert service.submit(threading.current_thread).result(5) is not threading.current_thread()
@@ -353,8 +371,59 @@ def test_tc_isrv_nfr_040_a_failure_does_not_escape(sup, system):
         raise RuntimeError("boom")
 
     system.probe = broken
-    service = Service(sup, store=None)
+    service = Service(sup.settings, lambda key: sup, store=None)
+    service.supervisors[""] = sup
     assert isinstance(service.check_again().exception(), RuntimeError)
+
+
+# -- a server per Pier ----------------------------------------------------------------
+
+@tc("PIER-020")
+def test_tc_isrv_pier_020_ports_increment_and_the_first_pier_keeps_the_old_settings(store_values):
+    """ISRV-PIER-020 / ISRV-PIER-030"""
+    store_values.update(port=8000, drivers=["indi_asi_ccd"], last_pid=42)
+    settings = Settings(store_values)
+    settings.assign([])
+    assert settings.pier("").get("port") == 8000
+    assert settings.assign(["3"]) == {"": "3"}
+    settings.assign(["3", "9"])
+    assert (settings.pier("3").get("port"), settings.pier("3").get("drivers"), settings.pier("3").get("last_pid"),
+            settings.pier("3").own_home) == (8000, ["indi_asi_ccd"], 42, False)
+    assert (settings.pier("9").get("port"), settings.pier("9").get("drivers"), settings.pier("9").own_home) == (
+        8001, [], True)
+    settings.pier("3").set("drivers", ["indi_eqmod_telescope"])
+    assert settings.pier("9").get("drivers") == []
+    settings.assign(["3", "9", "12"])
+    assert settings.pier("12").get("port") == 8002
+    settings.assign(["9", "12"])
+    assert set(store_values["piers"]) == {"9", "12"} and settings.pier("9").get("port") == 8001
+
+
+@tc("PIER-040")
+@pytest.mark.parametrize("local_socket", [True, False])
+def test_tc_isrv_pier_040_a_second_server_gets_its_own_socket_and_home(tmp_path, bin_dir, system, clock,
+                                                                        store_values, local_socket):
+    """ISRV-PIER-040: without -u a second Linux server cannot bind; drivers' saved settings stay apart."""
+    settings = Settings(store_values)
+    settings.assign(["1", "2"])
+    server = bin_dir / "indiserver"
+    install = discovery.Install(server, "2.2.6", local_socket)
+    made = [sv.Supervisor(settings.pier(key), fifo=tmp_path / key, log=tmp_path / f"log{key}", system=system,
+                          clock=clock, find_install=lambda: install, home=home)
+            for key, home in (("1", None), ("2", tmp_path / "home2"))]
+    made[0].start()
+    first_home = system.env.get("HOME")
+    assert "-u" not in system.spawned[0]
+    made[1].start()
+    argv = system.spawned[1]
+    assert (argv[argv.index("-u") + 1] == "/tmp/indiserver-7625") if local_socket else ("-u" not in argv)
+    assert system.env["HOME"] == str(tmp_path / "home2") != first_home and (tmp_path / "home2").is_dir()
+
+
+@tc("PIER-040")
+def test_tc_isrv_pier_040_socket_option_is_read_from_the_usage_text():
+    assert discovery.takes_socket_path(" -p p     : port\n -u path  : Path for the local connection socket\n")
+    assert not discovery.takes_socket_path(" -p p     : alternate IP port\n -v       : show key events\n")
 
 
 # -- permissions --------------------------------------------------------------------------

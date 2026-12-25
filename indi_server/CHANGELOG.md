@@ -2,6 +2,42 @@ All notable changes to this plugin are documented here ([Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.4.1]
+
+### Fixed
+
+- **The downloaded star catalog had no index tables, so the simulators still had no stars.** The two tables `gsc` needs are stored as links in the archive and were skipped. A catalog downloaded by 0.4.0 now shows as not installed: download it again.
+
+## [0.4.0]
+
+### Added
+
+- **Optional guide star catalog download, so the CCD and guide simulators have stars.** On the plugin's settings page: Download, Remove and Cancel. The catalog is about 236 MB and is checked against a pinned checksum. It needs a Galileo INDI package that includes the `gsc` program.
+
+## [0.3.2]
+
+### Fixed
+
+- **The telescope simulator, and many mounts and cameras, are listed by name.** One driver program often serves several devices, and only the first name was shown, so the telescope simulator appeared as "iOptron SkyGuider Pro (+1 more)". Every device is now listed; choosing any of them selects its program.
+
+## [0.3.1]
+
+### Fixed
+
+- **On a Mac, the Search and Driver program boxes fill their width** instead of sitting small in the middle.
+
+## [0.3.0]
+
+### Added
+
+- **A server for each Pier.** The panel and settings page act on the Pier selected in the top bar. Each Pier has its own port (the first 7624, each added after it the next number up), selected drivers and log, and several can run at once. What you had set before becomes the first Pier's. Additional servers get their own local socket on Linux, and their drivers keep saved settings apart from the first Pier's. A running server is offered to Galileo as that Pier's default on the Equipment pages.
+- **Start and Stop on the settings page.**
+
+### Changed
+
+- **Drivers are chosen in two columns of equal width**, available drivers by category on the left and selected drivers on the right, with arrow buttons or a double-click, instead of a list of tick boxes.
+- Needs a Galileo that lists Piers to plugins (`PLUG-240`, `PLUG-250`).
+
 ## [0.2.2]
 
 ### Fixed

@@ -24,6 +24,7 @@ class Install:
     """The Galileo INDI package as installed on this computer."""
     server: Path
     version: str = ""
+    local_socket: bool = False      # the server opens a local socket, whose path -u changes
 
     @property
     def bin_dir(self) -> Path:
@@ -44,19 +45,25 @@ def parse_version(usage: str) -> str:
     return match.group(1) if match else ""
 
 
-def read_version(server: Path) -> str:
-    """``indiserver`` prints its version with its usage text."""
+def takes_socket_path(usage: str) -> bool:
+    """Whether the usage text lists ``-u`` (only builds with INDI's shared memory have it, as on Linux)."""
+    return re.search(r"^\s*-u\s", usage, re.MULTILINE) is not None
+
+
+def read_usage(server: Path) -> str:
+    """``indiserver`` prints its version and options with its usage text."""
     try:
         result = subprocess.run([str(server), "-h"], capture_output=True, text=True,  # noqa: S603
                                 timeout=5, check=False, errors="replace")
     except (OSError, subprocess.SubprocessError):
         return ""
-    return parse_version(result.stdout + result.stderr)
+    return result.stdout + result.stderr
 
 
-def find_install(*, prefix: Path = PREFIX, versions=read_version) -> Install | None:
+def find_install(*, prefix: Path = PREFIX, usage=read_usage) -> Install | None:
     """The Galileo INDI package, if it is installed (ISRV-DISC-010)."""
     server = prefix / "bin" / SERVER_NAME
     if server.is_file() and os.access(server, os.X_OK):
-        return Install(server, versions(server))
+        text = usage(server)
+        return Install(server, parse_version(text), takes_socket_path(text))
     return None

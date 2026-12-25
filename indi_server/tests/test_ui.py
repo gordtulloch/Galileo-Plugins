@@ -31,12 +31,22 @@ def app():
     return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 
+def make_service(tmp_path, bin_dir, system, clock, store_values) -> Service:
+    """A service that was never begun, so actions run at once."""
+    server = bin_dir / ("indiserver.exe" if os.name == "nt" else "indiserver")
+    settings = Settings(store_values)
+
+    def make(key):
+        return sv.Supervisor(settings.pier(key), fifo=tmp_path / f"fifo{key}", log=tmp_path / f"log{key}",
+                             system=system, clock=clock, find_install=lambda: discovery.Install(server, "2.2.5"))
+
+    return Service(settings, make, store=None)
+
+
 @pytest.fixture
 def service(tmp_path, bin_dir, system, clock, store_values):
-    server = bin_dir / ("indiserver.exe" if os.name == "nt" else "indiserver")
-    supervisor = sv.Supervisor(Settings(store_values), fifo=tmp_path / "fifo", log=tmp_path / "log", system=system,
-                               clock=clock, find_install=lambda: discovery.Install(server, "2.2.5"))
-    service = Service(supervisor, store=None)        # not begun: actions run at once
+    service = make_service(tmp_path, bin_dir, system, clock, store_values)
+    service.follow()
     service.check_again()
     return service
 
@@ -46,25 +56,91 @@ def _items(tree):
             for g in range(tree.topLevelItemCount()) for i in range(tree.topLevelItem(g).childCount())}
 
 
-@tc("UI-010")
-def test_tc_isrv_ui_010_panel_shows_state_source_drivers_and_log(app, service, system, store_values):
-    """ISRV-UI-010 / ISRV-DRV-020"""
+def _chosen(panel):
     from PySide6.QtCore import Qt
+    items = (panel.selected_list.item(i) for i in range(panel.selected_list.count()))
+    return {i.data(Qt.ItemDataRole.UserRole): i for i in items}
+
+
+@tc("UI-010")
+def test_tc_isrv_ui_010_drivers_move_between_the_two_columns(app, service, system, store_values):
+    """ISRV-UI-010 / ISRV-DRV-020 / ISRV-DRV-050"""
     panel = ui.ServerPanel(service)
     panel.refresh()
     assert panel.state_label.text() == "Server: Stopped"
     assert "Galileo INDI package 2.2.5" in panel.source_label.text()
     assert panel.start_button.isEnabled() and not panel.stop_button.isEnabled()
-    _items(panel.tree)["indi_simulator_ccd"].setCheckState(0, Qt.CheckState.Checked)
-    assert store_values["drivers"] == ["indi_simulator_ccd"]
+    assert not panel.select_button.isEnabled() and not panel.deselect_button.isEnabled()
+    _items(panel.tree)["indi_simulator_ccd"].setSelected(True)
+    panel.select_button.click()
+    assert store_values["piers"][""]["drivers"] == ["indi_simulator_ccd"]
+    assert set(_chosen(panel)) == {"indi_simulator_ccd"} and "indi_simulator_ccd" not in _items(panel.tree)
+    assert "Press Start" in panel.run_hint.text()
     panel.start_button.click()
-    service.submit(service.supervisor.tick)
+    service.submit(service.supervisor().tick)
     panel.refresh()
     assert panel.state_label.text() == "Server: Running" and panel.stop_button.isEnabled()
-    _items(panel.tree)["indi_simulator_telescope"].setCheckState(0, Qt.CheckState.Checked)
+    _items(panel.tree)["indi_simulator_telescope"].setSelected(True)
+    panel.select_button.click()
     assert system.written[-1][1] == "start indi_simulator_telescope"
+    _chosen(panel)["indi_simulator_telescope"].setSelected(True)
+    panel.deselect_button.click()
+    assert system.written[-1][1] == "stop indi_simulator_telescope"
+    assert "indi_simulator_telescope" in _items(panel.tree)
     panel.search_edit.setText("telescope")
     assert set(_items(panel.tree)) == {"indi_simulator_telescope"}
+
+
+@tc("DRV-050")
+@pytest.mark.parametrize("width", [900, 1600])
+def test_tc_isrv_drv_050_the_two_columns_are_each_half_the_page(app, service, width):
+    """ISRV-DRV-050"""
+    panel = ui.ServerPanel(service)
+    panel.resize(width, 900)
+    panel.show()
+    app.processEvents()
+    left, right = panel.tree.parentWidget(), panel.selected_list.parentWidget()
+    assert panel.search_edit.width() > 0.6 * left.width()
+    assert abs(left.width() - right.width()) <= 1
+    assert left.width() + right.width() > 0.85 * width
+    panel.close()
+
+
+@tc("PIER-030")
+def test_tc_isrv_pier_030_the_page_follows_the_selected_pier(app, service, system, store_values):
+    """ISRV-PIER-010 / -020 / -030 / -050: each Pier has its own port, drivers and server."""
+    from types import SimpleNamespace
+    north = SimpleNamespace(key="1", name="North")
+    south = SimpleNamespace(key="2", name="South")
+    selected = [north]
+    service.all_piers = lambda: (north, south)
+    service.current_pier = lambda: selected[0]
+    panel = ui.ServerPanel(service)
+    panel.refresh()
+    assert panel.pier_label.text() == "Pier “North”: port 7624"
+    panel.set_drivers(["indi_simulator_ccd"], True)
+    assert service.server_for("1") is None
+    panel.start_button.click()
+    assert service.server_for("1") == ("localhost", 7624)
+
+    selected[0] = south
+    panel.refresh()
+    assert panel.pier_label.text() == "Pier “South”: port 7625"
+    assert panel.state_label.text() == "Server: Stopped" and not _chosen(panel)
+    panel.set_drivers(["indi_simulator_ccd"], True)
+    assert "also selected for Pier “North”" in panel.driver_note.text()
+    panel.start_button.click()
+    service.submit(service.supervisor().tick)
+    assert [argv[argv.index("-p") + 1] for argv in system.spawned] == ["7624", "7625"]
+    panel.stop_server()
+    assert service.snapshot("2").state == sv.STOPPED and service.snapshot("1").state != sv.STOPPED
+
+    assert "Pier “North”" in service.set_port(7624)          # ISRV-PIER-020: two cannot share a port
+    assert service.set_port(7700) == "" and service.snapshot().port == 7700
+
+    service.all_piers, service.current_pier = lambda: (south,), lambda: south
+    service.follow()                                           # North was deleted: its server stops
+    assert set(service.supervisors) == {"2"} and 1001 in system.stopped
 
 
 @tc("PROC-070")
@@ -72,7 +148,7 @@ def test_tc_isrv_proc_070_busy_devices_need_confirmation(app, service, system, m
     """ISRV-PROC-070"""
     panel = ui.ServerPanel(service)
     service.start_server()
-    service.submit(service.supervisor.tick)
+    service.submit(service.supervisor().tick)
     system.busy = ["CCD Simulator"]
     answers = [QtWidgets.QMessageBox.StandardButton.No, QtWidgets.QMessageBox.StandardButton.Yes]
     asked = []
@@ -92,8 +168,15 @@ def test_tc_isrv_ui_020_options_are_saved(app, service, store_values):
     page.port_spin.setValue(7700)
     page.auto_check.setChecked(True)
     page.lifetime_combo.setCurrentIndex(page.lifetime_combo.findData("leave_running"))
-    assert (store_values["channel"], store_values["port"], store_values["auto_start"], store_values["lifetime"]) == (
-        "nightly", 7700, True, "leave_running")
+    assert (store_values["channel"], store_values["piers"][""]["port"], store_values["auto_start"],
+            store_values["lifetime"]) == ("nightly", 7700, True, "leave_running")
+    page.start_button.click()                                  # ISRV-UI-040
+    service.submit(service.supervisor().tick)
+    page.refresh()
+    assert page.state_label.text() == "Server: Running" and page.stop_button.isEnabled()
+    page.stop_button.click()
+    page.refresh()
+    assert page.state_label.text() == "Server: Stopped"
     assert any("nobody has reviewed" in w.text() for w in page.findChildren(QtWidgets.QLabel))
 
 
@@ -118,7 +201,7 @@ def test_tc_isrv_bin_100_command_with_a_running_server_offers_to_stop_it(app, se
     page = ui.OptionsPage(service)
     assert page.install_edit.text() == ""
     service.start_server()
-    service.submit(service.supervisor.tick)
+    service.submit(service.supervisor().tick)
     service._package_status = PackageStatus(folder="/tmp/p",
                                             commands=packages.Commands("sudo /tmp/p/install.sh --system --user a", ""))
     page.refresh()
@@ -143,6 +226,26 @@ def test_tc_isrv_ui_030_every_control_has_help(app, service, cls):
         help_content.unregister_dir(HELP_DIR)
 
 
+@tc("GSC-040")
+def test_tc_isrv_gsc_040_the_settings_page_offers_the_catalog(app, service, tmp_path, monkeypatch):
+    """ISRV-GSC-040"""
+    from indi_server import starcatalogue
+    service.catalogue_dir, service.catalogue_work = tmp_path / "gsc", tmp_path / "work"
+
+    def fetch(folder, work, progress, cancelled):
+        (folder / "bin").mkdir(parents=True)
+        for name in (".complete", "bin/regions.bin", "bin/regions.ind"):
+            (folder / name).write_text("x")
+
+    monkeypatch.setattr(starcatalogue, "download", fetch)
+    page = ui.OptionsPage(service)
+    assert "Not installed" in page.stars_label.text() and "no gsc program" in page.stars_label.text()
+    assert page.stars_download_button.isEnabled() and not page.stars_remove_button.isEnabled()
+    service.download_catalogue().result(5)
+    page.refresh()
+    assert page.stars_label.text().startswith("Installed.") and page.stars_remove_button.isEnabled()
+
+
 @tc("NFR-010")
 def test_tc_isrv_nfr_010_inert_on_windows(app, monkeypatch):
     """ISRV-NFR-010"""
@@ -163,7 +266,7 @@ def test_tc_isrv_nfr_010_disabling_stops_unless_left_running(service, system, st
     plugin = indi_server.IndiServerPlugin()
     plugin.supported, plugin._service = True, service
     service.start_server()
-    service.submit(service.supervisor.tick)
+    service.submit(service.supervisor().tick)
     plugin.on_enabled_changed(False)
     assert bool(system.stopped) is stopped
 
