@@ -2,6 +2,12 @@ All notable changes to this plugin are documented here ([Keep a Changelog](https
 
 ## [Unreleased]
 
+## [0.4.2]
+
+### Removed
+
+- **The Package web address field on the settings page.** Packages are always read from the Galileo website, so there was nothing to set. An address saved earlier is now ignored.
+
 ## [0.4.1]
 
 ### Fixed

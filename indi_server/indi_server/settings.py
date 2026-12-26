@@ -13,7 +13,7 @@ import threading
 from collections.abc import Sequence
 from typing import Any
 
-from indi_server.packages import CHANNELS, DEFAULT_INDEX_URL
+from indi_server.packages import CHANNELS
 
 DEFAULT_PORT = 7624
 LIFETIMES = ("with_galileo", "leave_running")
@@ -24,7 +24,6 @@ DEFAULTS: dict[str, Any] = {
     "auto_start": False,
     "lifetime": "with_galileo",
     "drivers": [],
-    "index_url": DEFAULT_INDEX_URL,
     "last_index_serial": 0,
     "last_pid": 0,
     "piers": {},        # Pier key -> {"port", "drivers", "last_pid", "own_home"} (ISRV-PIER)
@@ -51,8 +50,6 @@ class Settings:
             return value if isinstance(value, int) and 0 < value < 65536 else default
         if key == "drivers":
             return [str(v) for v in value] if isinstance(value, list) else []
-        if key == "index_url":
-            return value.strip() or default if isinstance(value, str) else default
         if key == "piers":
             return {str(k): copy.deepcopy(v) for k, v in value.items() if isinstance(v, dict)} \
                 if isinstance(value, dict) else {}

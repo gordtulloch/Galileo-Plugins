@@ -86,8 +86,7 @@ class IndiServerPlugin(PluginBase):
 
             store = PackageStore(folder / "packages",
                                  get_serial=lambda: settings.get("last_index_serial"),
-                                 set_serial=lambda value: settings.set("last_index_serial", value),
-                                 index_url=lambda: settings.get("index_url"))
+                                 set_serial=lambda value: settings.set("last_index_serial", value))
             service = Service(settings, make_supervisor, store)
             service.catalogue_dir, service.catalogue_work = catalogue_dir, folder
             service.current_pier = getattr(self._ctx, "current_pier", None)

@@ -80,10 +80,6 @@ Starts the server automatically, unless one is already running on the port.
 
 **Stable** is the latest INDI release. **Nightly** (the website calls it *latest*) is built from the newest INDI source, which is not reviewed before it is built. Only one channel is installed at a time; installing the other replaces it.
 
-## Package web address
-
-Where the list of Galileo INDI packages is read from. Leave it as it is unless you are testing your own package server. It must use https. Whatever the address, a package is only used if its list is signed with the Galileo key.
-
 ## Check for updates
 
 Reads the package list and says what is installed and what is offered for your computer: one package for macOS, for Linux on x86-64, or for Linux on ARM (Raspberry Pi). If that package was built for another Linux release, another processor type or a newer macOS than yours, it says so.

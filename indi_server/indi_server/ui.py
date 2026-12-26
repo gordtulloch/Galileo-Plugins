@@ -451,15 +451,12 @@ class OptionsPage(QWidget):
         # Download and Check use the choice at once.
         self.channel_combo.currentIndexChanged.connect(self._channel_changed)
         form.addRow(_label(NIGHTLY_NOTE))
-        self.url_edit = QLineEdit(settings.get("index_url"))
-        form.addRow("Package web address", self.url_edit)
         layout.addWidget(package)
 
         self.port_spin.setKeyboardTracking(False)
         self.port_spin.valueChanged.connect(self._port_changed)
         self.auto_check.toggled.connect(lambda _on: self.save())
         self.lifetime_combo.currentIndexChanged.connect(lambda _index: self.save())
-        self.url_edit.editingFinished.connect(self.save)
 
         self.status_label = _label()
         layout.addWidget(self.status_label)
@@ -533,23 +530,13 @@ class OptionsPage(QWidget):
 
     def save(self) -> None:
         settings = self._service.settings
-        url = self.url_edit.text().strip() or packages.DEFAULT_INDEX_URL
-        problem = ""
-        try:
-            packages.check_url(url)
-        except packages.PackageError as exc:
-            problem = str(exc)
-            url = settings.get("index_url")         # keep the good address; save the rest
-        self.url_edit.setText(url)                  # before any warning, so leaving the field cannot repeat it
         changed = False
         for key, value in (("auto_start", self.auto_check.isChecked()),
                            ("lifetime", self.lifetime_combo.currentData()),
-                           ("channel", self.channel_combo.currentData()), ("index_url", url)):
+                           ("channel", self.channel_combo.currentData())):
             if settings.get(key) != value:
                 settings.set(key, value)
                 changed = True
-        if problem:
-            QMessageBox.warning(self, "Package web address", problem)
         if changed:
             self._service.check_again()
             self.refresh()
