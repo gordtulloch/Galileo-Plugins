@@ -16,6 +16,14 @@
     "download_url": "https://github.com/gordtulloch/Galileo-Plugins/releases/download/astrometry_solver-v0.1.0/galileo-plugin-astrometry_solver-0.1.0.zip"
   },
   {
+    "name": "indi_server",
+    "description": "Install and run a local INDI server on Linux and macOS, and choose its drivers",
+    "version": "0.4.2",
+    "tier": "first_party",
+    "author": "Gord Tulloch",
+    "download_url": "https://github.com/gordtulloch/Galileo-Plugins/releases/download/indi_server-v0.4.2/galileo-plugin-indi_server-0.4.2.zip"
+  },
+  {
     "name": "kasa_switch",
     "description": "Control TP-Link Kasa smart plugs and power strips (e.g. HS300) as Galileo switch devices",
     "version": "1.0.0",
@@ -62,13 +70,5 @@
     "tier": "first_party",
     "author": "Gord Tulloch",
     "download_url": "https://github.com/gordtulloch/Galileo-Plugins/releases/download/wandererbox-v1.0.0/galileo-plugin-wandererbox-1.0.0.zip"
-  },
-  {
-    "name": "indi_server",
-    "description": "Install and run a local INDI server on Linux and macOS, and choose its drivers",
-    "version": "0.4.2",
-    "tier": "first_party",
-    "author": "Gord Tulloch",
-    "download_url": "https://github.com/gordtulloch/Galileo-Plugins/releases/download/indi_server-v0.4.2/galileo-plugin-indi_server-0.4.2.zip"
   }
 ]
