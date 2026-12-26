@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed (web server start)
+
+- **The web server now starts when `gevent` is installed only in the plugin's own dependency folder (`PLUG-200`).** The web process imported it before adding that folder to its search path, and exited with `ModuleNotFoundError`.
+
 ### Changed
 
 - **The options page saves as you edit it; the Save button is gone.** A number or check box change is applied a moment after it settles.

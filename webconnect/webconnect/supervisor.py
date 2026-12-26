@@ -30,10 +30,12 @@ ALERT_AFTER_FAILURES = 3
 
 # ``-I`` isolates the interpreter from the user's site and environment; the plugin's own folder and its private
 # dependency folder (PLUG-200) are added by hand, since isolation ignores PYTHONPATH.
+# The path is set first because gevent itself is in that folder.
 # gevent must patch sockets before anything else imports them, or one slow call to the Master stalls every browser.
 # Threads stay real: the stdin reader and heartbeat block on a pipe, which would stall a cooperative scheduler.
-BOOT = ("from gevent import monkey; monkey.patch_all(thread=False, subprocess=False); "
-        "import sys; sys.path[:0] = {paths!r}; import webconnect.web.__main__ as m; sys.exit(m.main())")
+BOOT = ("import sys; sys.path[:0] = {paths!r}; "
+        "from gevent import monkey; monkey.patch_all(thread=False, subprocess=False); "
+        "import webconnect.web.__main__ as m; sys.exit(m.main())")
 
 
 def child_command(plugin_dir: Path, deps_dir: Path | None = None, python: str | None = None) -> list[str]:
