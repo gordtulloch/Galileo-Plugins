@@ -198,7 +198,7 @@ server.stop()
 def test_tc_wcon_310_slow_calls_to_the_master_do_not_serialise_browsers(tmp_path):
     """WCON-310: with the boot-time gevent patch, six browsers waiting on a slow Master are served together.
     Unpatched, each blocking call stalls the one process and they take six times as long."""
-    patch = BOOT.split("import sys")[0]                              # the monkey-patch line the child really runs
+    patch = BOOT.format(paths=[]).split("import webconnect")[0]      # the monkey-patch line the child really runs
     script = tmp_path / "concurrency.py"
     script.write_text(CONCURRENCY_SCRIPT.format(patch=patch, plugin=str(PLUGIN_DIR)))
     out = subprocess.run([sys.executable, "-I", str(script)], capture_output=True, text=True, timeout=60, check=False)

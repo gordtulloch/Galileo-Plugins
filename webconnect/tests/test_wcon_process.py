@@ -201,3 +201,24 @@ def test_tc_wcon_030_the_web_process_reaches_connect_link_where_it_listens():
     assert link_address_of(host("192.168.68.64", 8765)) == "https://192.168.68.64:8765"
     assert link_address_of(host("0.0.0.0", 8765)) == "https://127.0.0.1:8765"
     assert link_address_of(host("", 0)) == "https://127.0.0.1:8765"
+
+
+def test_wcon_child_finds_gevent_in_the_private_dependency_folder(tmp_path):
+    """PLUG-200: the isolated web process imports gevent from the plugin's own dependency folder."""
+    import subprocess
+
+    from webconnect.supervisor import child_command
+
+    plugin, deps = tmp_path / "plugin", tmp_path / "deps"
+    for folder, source in (
+        (deps / "gevent", "class monkey:\n    patch_all = staticmethod(lambda **_: None)\n"),
+        (plugin / "webconnect" / "web", ""),
+    ):
+        folder.mkdir(parents=True)
+        (folder / "__init__.py").write_text(source)
+    (plugin / "webconnect" / "__init__.py").write_text("")
+    (plugin / "webconnect" / "web" / "__main__.py").write_text("def main():\n    return 0\n")
+
+    done = subprocess.run(child_command(plugin, deps), capture_output=True, text=True, timeout=60)
+
+    assert done.returncode == 0, done.stderr
