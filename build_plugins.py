@@ -27,6 +27,10 @@ import tomllib
 REPO_ROOT = Path(__file__).parent
 GITHUB_REPO_URL = "https://github.com/gordtulloch/Galileo-Plugins"
 
+# Held back from the current Galileo release: still built, but left out of the
+# marketplace index. Keep in step with DEFERRED in Galileo's galileo/features.py.
+UNLISTED = frozenset({"nodeconnect", "webconnect", "generic_relay", "switchbot_bot"})
+
 
 def _find_plugin_dirs() -> list[Path]:
     """Return all subdirectories of the repo root that contain a plugin.toml."""
@@ -125,8 +129,9 @@ def update_index(zip_dest: Path, manifest: dict) -> None:
         with open(index_path, encoding="utf-8") as f:
             entries = json.load(f)
 
-    entries = [e for e in entries if e.get("name") != new_entry["name"]]
-    entries.append(new_entry)
+    entries = [e for e in entries if e.get("name") not in UNLISTED | {new_entry["name"]}]
+    if new_entry["name"] not in UNLISTED:
+        entries.append(new_entry)
 
     with open(index_path, "w", encoding="utf-8") as f:
         json.dump(entries, f, indent=2)

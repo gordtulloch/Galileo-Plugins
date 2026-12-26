@@ -552,11 +552,10 @@ def build_analysis_page() -> object:
                 f"{stopped}Measured {len(good)} of {plan.frame_count} session(s)."
             )
             notes = []
-            if len(good) < len(measurements):
-                notes.append(
-                    f"{len(measurements) - len(good)} session(s) could not be measured. Check that "
-                    "each is plate-solved and AAVSO has comparison stars for its filter."
-                )
+            failures = [f"{job.label}: {m.reason or 'no magnitude could be measured'}"
+                        for job, m in zip(plan.jobs, measurements) if not is_measured(m)]
+            if failures:
+                notes.append("Could not be measured:\n\n" + "\n\n".join(failures))
             notes.extend(unusable)
             if notes:
                 _info("\n\n".join(notes))

@@ -85,11 +85,14 @@ def build_jobs(
 
     for session in sessions:
         frames = session_frames(session.session_id)
+        logger.info("Session %s (%s): %d frame(s) found", session.target, session.label, len(frames))
         if not frames:
+            logger.warning("Session %s (%s): no frames found on disk", session.target, session.label)
             plan.sessions_without_frames.append(f"{session.target} - {session.label}")
             continue
         image = session_image(frames)
         if image is None:
+            logger.warning("Session %s (%s): several frames and no current stack", session.target, session.label)
             plan.sessions_not_stacked.append(f"{session.target} - {session.label}")
             continue
 
@@ -100,6 +103,7 @@ def build_jobs(
         coords = coordinates[name]
         if coords is not None:
             target["ra"], target["dec"] = coords
+            logger.info("Position of %s from the saved observing plan: RA %.5f Dec %.5f", name, *coords)
 
         plan.jobs.append(
             PhotometryJob(
@@ -163,6 +167,8 @@ async def fetch_comparison_stars(target, band: str) -> tuple[list[dict], str]:
 
     vsp_band = _VSP_BANDS.get(band.upper(), band)
     chart = await AavsoVspClient().fetch_comparison_stars(target, filter_band=vsp_band)
+    if chart.error:
+        raise OSError(chart.error)
     if vsp_band != band:
         for star in chart.stars:
             star[f"mag_{band.lower()}"] = star.pop(f"mag_{vsp_band.lower()}")
@@ -178,11 +184,16 @@ async def _load_comparisons(svc, job: PhotometryJob) -> PhotometryJob:
         found = await SimbadClient().lookup(target["name"])
         if found:
             target["ra"], target["dec"] = found["ra_deg"], found["dec_deg"]
-    svc._comparison_stars, svc._comparison_chart_id = [], "na"
+    svc._comparison_stars, svc._comparison_chart_id, svc._comparison_problem = [], "na", ""
     if "ra" in target:
-        svc._comparison_stars, svc._comparison_chart_id = await fetch_comparison_stars(
-            target, job.filter_band
-        )
+        try:
+            svc._comparison_stars, svc._comparison_chart_id = await fetch_comparison_stars(
+                target, job.filter_band
+            )
+        except OSError as exc:
+            svc._comparison_problem = str(exc)
+        logger.info("%s: %d %s comparison star(s), chart %s", target["name"], len(svc._comparison_stars),
+                    job.filter_band, svc._comparison_chart_id)
     return replace(job, target=target)
 
 

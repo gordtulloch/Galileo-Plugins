@@ -122,6 +122,7 @@ def compute_transforms(stars: list[dict]) -> dict[str, TransformResult]:
     *stars* merge catalog magnitudes (``U B V R I``) and instrumental ones (``u b v r i``).
     A transform needs at least two stars, of different colour, with all of its magnitudes.
     """
+    logger.info("Computing transforms from %d star(s)", len(stars))
     def _diff(token: str, star: dict) -> float | None:
         left, right = token.split("-")
         if left not in star or right not in star:

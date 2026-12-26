@@ -17,6 +17,8 @@ into the wrong column.
 
 from __future__ import annotations
 
+import logging
+
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -30,6 +32,8 @@ FIELDS = (
 )
 
 _NA = "na"
+
+logger = logging.getLogger(__name__)
 
 
 def generate_aavso_report(
@@ -96,6 +100,7 @@ def save_aavso_report(
     output_path: Path | str,
     observer_code: str = "",
 ) -> None:
+    logger.info("Writing AAVSO report of %d measurement(s) to %s", len(measurements), output_path)
     Path(output_path).write_text(
         generate_aavso_report(measurements, observer_code), encoding="utf-8"
     )

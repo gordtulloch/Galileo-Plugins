@@ -53,29 +53,40 @@ async def solve_fits(
     from galileo.platesolve import PlateSolver
 
     key = selected_solver()
+    logger.info("Plate solving %s with %s", fits_path, key)
+
+    def logged(result):
+        if result.success:
+            logger.info("Solved %s: RA %s Dec %s, %s arcsec/px, rotation %s, CD %s", fits_path, result.ra_deg,
+                        result.dec_deg, result.scale_arcsec_px, result.rotation_deg, result.cd)
+        else:
+            logger.warning("Plate solve of %s failed: %s", fits_path, result.failure_reason)
+        return result
+
     if key == ASTAP:
-        return await PlateSolver(backend=ASTAP, executable=astap_executable).solve(fits_path)
+        return logged(await PlateSolver(backend=ASTAP, executable=astap_executable).solve(fits_path))
 
     solver = PlateSolver(backend=key)
     if not solver.is_available():
-        return _failed(solver.missing_message())
+        return logged(_failed(solver.missing_message()))
     hint, fov = _search_hint(Path(fits_path))
     solver.params.fov_hint_deg = fov
+    logger.info("Search hint %s, field %s degrees", hint, fov)
     result = await solver.solve(fits_path, hint=hint)
     if not result.success:
-        return result
+        return logged(result)
     if result.cd is None or result.ra_deg is None or result.dec_deg is None:
-        return dataclasses.replace(
+        return logged(dataclasses.replace(
             result, success=False,
             failure_reason="the solver gave a position but not the image's orientation, which "
                            "photometry needs; update the solver plugin, or choose another solver "
                            "on VSTarget's page under Options",
-        )
+        ))
     try:
         write_wcs(Path(fits_path), result)
     except OSError as exc:
-        return _failed(f"the solution could not be written to the file: {exc}")
-    return result
+        return logged(_failed(f"the solution could not be written to the file: {exc}"))
+    return logged(result)
 
 
 def _failed(reason: str) -> SolveResult:

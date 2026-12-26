@@ -4,10 +4,21 @@ All notable changes to this plugin are documented here ([Keep a Changelog](https
 
 ## [Unreleased]
 
+### Fixed
+
+- **Analysis failed for a star whose position could not be looked up.** SIMBAD's server was not answering and the measurement went ahead at RA 0, Dec 0. Positions now come from the variable star index first (VizieR, with its Harvard mirror), then SIMBAD, and a star with no position is not measured.
+- **A failed analysis says why**, for each session, on screen and in the log (target not in the image, no comparison stars, no plate solution, and so on).
+- Comparison star charts are asked for at `apps.aavso.org`, without two redirects.
+
+### Changed
+
+- **Detailed logging** of solving, stacking, analysis (positions, each comparison star, the result), downloads, reports and live readings.
+
 ### Added
 
 - **All VSTarget settings are on the plugin's page under Options > Plugins** (`VST-130`): AAVSO API key and observer code, plate solver, VSX limit, observing limits, and capture defaults. The **Settings…** button on VS Targets is gone. The **working directory** setting has been removed, with its folder name in the VS Targets status bar: images come from the Library.
 - **Target Tool API Key** has its own field on the AAVSO settings tab, and target downloads use it: the Target Tool does not accept the general AAVSO key. Until it is filled in, the key already saved is still tried.
+- **The Photometry button estimates the target's magnitude** and writes it under its name; other variables are only named. Needs a Galileo that hands over the frame.
 - **Star Atlas catalogs** (`VST-120`): **AAVSO targets**, the Target Tool list for your observing sections, and **VSX variables**, every variable star brighter than a magnitude set on the plugin's Options page (8 by default). A rejected AAVSO API key is reported as that. Needs a Galileo with plugin catalogs (later than 0.9.13alpha).
 - **The background picture shows through VSTarget's screens** (VS Targets, VS Analysis, Transforms and the Options page), as through Galileo's own; several parts had stayed solid. No other change, so no documentation beyond this entry.
 - **Live Photometry pane** (`VST-AN-130`–`150`): the magnitude of a variable star in each frame as it is taken, a light curve and CSV export. Opened from **Live Photometry** on VS Analysis. Needs a Galileo that announces every frame (later than 0.9.13alpha), the plugin reinstalled from its zip and Galileo restarted.

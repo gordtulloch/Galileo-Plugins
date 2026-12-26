@@ -961,3 +961,26 @@ def test_tc_vst_an_110_processed_sessions_hide_and_the_header_box_ticks_all(vari
     finally:
         ops.set_show_processed(True)
         page.abort_run()
+
+
+@pytest.mark.requirement("TC-VST-AN-040")
+def test_tc_vst_an_040_a_target_without_a_position_says_so(tmp_path):
+    """VST-AN-040: with no position the star is not measured at RA 0 Dec 0; the reason is given."""
+    import asyncio
+
+    import numpy as np
+    from astropy.io import fits
+
+    from vstarget.analysis import VariableStarAnalysis
+
+    header = fits.Header()
+    header["CTYPE1"], header["CTYPE2"] = "RA---TAN", "DEC--TAN"
+    header["CRVAL1"], header["CRVAL2"], header["CRPIX1"], header["CRPIX2"] = 240.4, 66.8, 50.0, 50.0
+    header["CD1_1"], header["CD1_2"], header["CD2_1"], header["CD2_2"] = -0.0005, 0.0, 0.0, 0.0005
+    image = tmp_path / "solved.fits"
+    fits.PrimaryHDU(np.full((100, 100), 500.0, dtype=np.float32), header).writeto(image)
+    analysis = VariableStarAnalysis()
+    result = asyncio.run(analysis.run_photometry(image, {"name": "AG Dra"}))
+    assert result.magnitude == 99 and "position of 'AG Dra' is not known" in result.reason
+    result = asyncio.run(analysis.run_photometry(image, {"name": "Far", "ra": 10.0, "dec": 10.0}))
+    assert "not in the image" in result.reason

@@ -328,3 +328,54 @@ def test_tc_vst_an_160_long_gaia_names_are_shortened():
 
     assert short_name("Gaia DR3 613140808098832000") == "Gaia …2000"
     assert short_name("R Leo") == "R Leo" and short_name("CSS_J094716.5+113530") == "CSS_J094716.5+113530"
+
+
+@pytest.mark.requirement("TC-VST-AN-160")
+def test_tc_vst_an_160_only_the_target_gets_a_magnitude(monkeypatch):
+    """VST-AN-160: the frame's object gets its magnitude under its name; other variables do not."""
+    from vstarget.live import labels, pipeline
+
+    async def variables(*_):
+        return [{"name": "R Leo", "ra": 154.0, "dec": 11.4, "type": "M", "mag": 6.0},
+                {"name": "S Leo", "ra": 154.01, "dec": 11.41, "type": "M", "mag": 9.0}], ""
+
+    async def comparisons(*_):
+        return []
+
+    async def measure(self, frame, meta, max_adu=None, target=""):
+        return pipeline.Reading(meta["object"], band="V", magnitude=7.256)
+
+    monkeypatch.setattr(labels, "_variables", variables)
+    monkeypatch.setattr(labels, "_comparisons", comparisons)
+    monkeypatch.setattr(pipeline.LivePhotometry, "measure", measure)
+    frame = np.zeros((SIZE, SIZE), np.uint16)
+    found, note = asyncio.run(labels.photometry_labels(_solved(), SIZE, SIZE, frame=frame,
+                                                       metadata={"object": "r  leo"}))
+    assert sorted(a.name for a in found) == ["R Leo (M)\n7.26 V", "S Leo (M)"] and "quick-look" in note
+
+
+@pytest.mark.requirement("TC-VST-AN-160")
+@pytest.mark.priority("P2")
+def test_tc_vst_an_160_the_target_is_measured_with_the_solution_already_found(monkeypatch):
+    """VST-AN-160: the real measurement, using the labels' own plate solution (no second solve)."""
+    from vstarget.live import labels, pipeline
+
+    world = _World()
+
+    async def variables(*_):
+        ra, dec = _radec(*STARS[0][:2])
+        return [{"name": "R Leo", "ra": ra, "dec": dec, "type": "M", "mag": 10.0}], ""
+
+    async def comparisons(*_):
+        return []
+
+    monkeypatch.setattr(labels, "_variables", variables)
+    monkeypatch.setattr(labels, "_comparisons", comparisons)
+    monkeypatch.setattr(pipeline, "LivePhotometry", lambda **kwargs: LivePhotometry(
+        lookup=world.lookup, fetch=world.fetch, calibrate=lambda frame, meta: (np.asarray(frame, float), []), **kwargs))
+    found, note = asyncio.run(labels.photometry_labels(_solved(), SIZE, SIZE, frame=_frame(target=10.7),
+                                                       metadata=dict(META), max_adu=65535))
+    name, estimate = found[0].name.split("\n")
+    magnitude, band = estimate.split()
+    assert (name, band) == ("R Leo (M)", "V") and float(magnitude) == pytest.approx(10.7, abs=0.03), note
+    assert world.solves == 0
