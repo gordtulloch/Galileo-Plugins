@@ -6,6 +6,7 @@ All notable changes to this plugin are documented here ([Keep a Changelog](https
 
 ### Fixed
 
+- **Works with Galileo's renamed hidden-frame column.** Without this version, listing and deleting a session's frames fails on a Galileo that calls them hidden rather than soft-deleted. Frames deleted here are recorded as hidden by you.
 - **Analysis failed for a star whose position could not be looked up.** SIMBAD's server was not answering and the measurement went ahead at RA 0, Dec 0. Positions now come from the variable star index first (VizieR, with its Harvard mirror), then SIMBAD, and a star with no position is not measured.
 - **A failed analysis says why**, for each session, on screen and in the log (target not in the image, no comparison stars, no plate solution, and so on).
 - Comparison star charts are asked for at `apps.aavso.org`, without two redirects.

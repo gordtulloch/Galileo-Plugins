@@ -179,27 +179,44 @@ def _whole_degrees(value) -> int | str:
         return ""
 
 
+def _hidden(fitsFile):
+    """The catalog's hidden flag, which Galileo renamed from its soft-delete name."""
+    return fitsFile.fitsFileHidden if hasattr(fitsFile, "fitsFileHidden") else fitsFile.fitsFileSoftDelete
+
+
 def delete_session_frames(session_id: str) -> int:
     """Mark every light frame of *session_id* deleted and return how many were marked.
 
-    The same soft delete Library > Images does: the files stay on disk and *Show Deleted*
+    The same hiding Library > Images does: the files stay on disk and *Show Hidden*
     there brings them back into view.
     """
     _, _, fitsFile = _models()
     ids = [r.fitsFileId for r in _light_frame_query(fitsFile, str(session_id))]
     if not ids:
         return 0
-    return fitsFile.update(fitsFileSoftDelete=True).where(fitsFile.fitsFileId.in_(ids)).execute()
+    try:
+        from galileo.library.core import archive      # moves the files to Archive as well
+    except ImportError:
+        pass
+    else:
+        records = list(fitsFile.select().where(fitsFile.fitsFileId.in_(ids)))
+        for record in records:
+            archive.hide(record, "user")
+        return len(records)
+    changes = {_hidden(fitsFile): True}
+    if hasattr(fitsFile, "fitsFileHiddenReason"):
+        changes[fitsFile.fitsFileHiddenReason] = "user"
+    return fitsFile.update(changes).where(fitsFile.fitsFileId.in_(ids)).execute()
 
 
 def _light_frame_query(fitsFile, session_id: str):
-    """Light frames of *session_id* that haven't been soft-deleted."""
+    """Light frames of *session_id* that aren't hidden."""
     import peewee as pw
 
     return fitsFile.select().where(
         (fitsFile.fitsFileSession == session_id)
-        # A NULL soft-delete flag is an undeleted frame, which `!= 1` would miss.
-        & (fitsFile.fitsFileSoftDelete.is_null() | (fitsFile.fitsFileSoftDelete == 0))
+        # A NULL flag is a visible frame, which `!= 1` would miss.
+        & (_hidden(fitsFile).is_null() | (_hidden(fitsFile) == 0))
         & (pw.fn.UPPER(pw.fn.TRIM(fitsFile.fitsFileType)).in_(list(_LIGHT_TYPES)))
     )
 

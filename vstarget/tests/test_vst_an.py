@@ -391,7 +391,6 @@ def variable_star_library(tmp_path):
                 fitsFileFilter=band,
                 fitsFileSession=session_id,
                 fitsFileCalibrated=1 if calibrated else 0,
-                fitsFileSoftDelete=False,
             )
 
     session("sess-old", "R Leo", "2026-08-01", "V", 2)
@@ -451,9 +450,9 @@ def test_tc_vst_an_100_session_frames_prefer_calibrated_and_skip_missing(variabl
     (variable_star_library / "sess-new_000.fits").unlink()
     assert len(lib.session_frames("sess-new")) == 2
 
-    # A soft-deleted frame is not offered for measurement.
+    # A hidden frame is not offered for measurement.
     row = models.fitsFile.get(models.fitsFile.fitsFileId == "sess-old-0")
-    row.fitsFileSoftDelete = True
+    setattr(row, "fitsFileHidden" if hasattr(models.fitsFile, "fitsFileHidden") else "fitsFileSoftDelete", True)
     row.save()
     assert len(lib.session_frames("sess-old")) == 1
 

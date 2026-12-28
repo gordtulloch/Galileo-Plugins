@@ -38,6 +38,11 @@ class LocalFrame:
     size: int
 
 
+def _hidden(model):
+    """The catalog's hidden flag, which Galileo renamed from its soft-delete name."""
+    return model.fitsFileHidden if hasattr(model, "fitsFileHidden") else model.fitsFileSoftDelete
+
+
 class LibraryPort(Protocol):
     def local_frames(self) -> list[LocalFrame]: ...
     def frame_for_hash(self, sha256: str) -> LocalFrame | None: ...
@@ -80,7 +85,7 @@ class LibraryAdapter:
     def local_frames(self) -> list[LocalFrame]:
         from galileo.library.models import fitsFile
         rows = fitsFile.select().where((fitsFile.fitsFileLocation == "local") & (fitsFile.fitsFileHash.is_null(False))
-                                       & ((fitsFile.fitsFileSoftDelete == False) | fitsFile.fitsFileSoftDelete.is_null()))
+                                       & ((_hidden(fitsFile) == False) | _hidden(fitsFile).is_null()))
         return [f for f in (self._frame(r) for r in rows) if f is not None]
 
     def frame_for_hash(self, sha256: str) -> LocalFrame | None:

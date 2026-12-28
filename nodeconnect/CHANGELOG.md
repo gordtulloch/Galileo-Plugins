@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- **Works with Galileo's renamed hidden-frame column.** Without this version, finding the frames to send fails on a Galileo that calls them hidden rather than soft-deleted.
 - **A new node received no configuration from a Master whose settings predate change tracking.** The Master only offered rows that had been given a revision, and rows created before tracking was installed never were (they carry revision 0 and are not marked changed), so a node paired and "synced" with 0 received and Revision 0. The Master now gives such rows a revision the first time a node asks, and they replicate normally. Node-local items stay excluded.
 - **Pair with Master timed out when the address had no port.** An address such as `https://GT-HPGAMER.local` was contacted on port 443, where nothing listens, so pairing failed with "Cannot reach the Master: timed out" and the Master never saw a request. A missing port now means the Connect Link's default, 8765. The inline help notes this.
 
