@@ -4,6 +4,8 @@ All notable changes to this plugin are documented here ([Keep a Changelog](https
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-28
+
 ### Fixed
 
 - **Works with Galileo's renamed hidden-frame column.** Without this version, listing and deleting a session's frames fails on a Galileo that calls them hidden rather than soft-deleted. Frames deleted here are recorded as hidden by you.

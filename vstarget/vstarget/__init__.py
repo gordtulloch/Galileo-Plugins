@@ -31,7 +31,7 @@ def _remember(ctx) -> None:
 class VSTPlugin(PluginBase):
     """Variable star planning plugin (VST)."""
     name = "VSTPlugin"
-    version = "1.1.0"
+    version = "1.1.1"
     api_version = "1"
     panel_level = "science"
     panel_label = "VS Targets"
@@ -63,7 +63,7 @@ class VSTPlugin(PluginBase):
 class VSTAnalysisPlugin(PluginBase):
     """Variable star analysis plugin (VST-AN)."""
     name = "VSTAnalysisPlugin"
-    version = "1.1.0"
+    version = "1.1.1"
     api_version = "1"
     panel_level = "science"
     panel_label = "VS Analysis"
@@ -105,7 +105,7 @@ class VSTAnalysisPlugin(PluginBase):
 class VSTTransformsPlugin(PluginBase):
     """Transformation coefficients for the selected Pier (VST-AN-060)."""
     name = "VSTTransformsPlugin"
-    version = "1.1.0"
+    version = "1.1.1"
     api_version = "1"
     panel_level = "science"
     panel_label = "Transforms"
