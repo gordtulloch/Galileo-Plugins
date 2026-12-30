@@ -18,7 +18,7 @@ First-party plugins for [Galileo](https://github.com/gordtulloch/Galileo), the c
 | [tetra3_solver](#tetra3_solver) | Add ESA's tetra3 offline plate solver, and build its star databases for your optics | 0.1.0 |
 | [astrometry_solver](#astrometry_solver) | Add astrometry.net plate solving, both a local solve-field and the nova.astrometry.net web service | 0.1.0 |
 | [indi_server](#indi_server) | Install and run a local INDI server on Linux and macOS, and choose its drivers | 0.1.1 |
-| [scunet_denoise](#scunet_denoise) | Denoise the Library's thumbnails with the SCUNet network (not yet in the marketplace) | 0.1.0 |
+| [scunet_denoise](#scunet_denoise) | Denoise the Library's thumbnails with the SCUNet network (needs a Galileo newer than 0.9.14alpha) | 0.1.0 |
 
 ---
 
@@ -277,7 +277,7 @@ python build_zip.py
 
 ## scunet_denoise
 
-**SCUNet thumbnail denoiser** — registers a thumbnail processor (core `PLUG-270`) that cleans the Library's thumbnails in the background with [SCUNet](https://github.com/cszn/SCUNet). Its **Options > SCUNet Denoise** page downloads ONNX Runtime and the model; no pip is involved. **Not listed in the marketplace:** no licence is stated for SCUNet's trained weights, so the exported model (`model/`, never committed) is not published yet. Until it is, install the zip and use **Choose model file…**. Requirements `SDN-010`…`SDN-060`: `docs/plugins/scunet_denoise/` in the Galileo repository.
+**SCUNet thumbnail denoiser** — registers a thumbnail processor (core `PLUG-270`) that cleans the Library's thumbnails in the background with [SCUNet](https://github.com/cszn/SCUNet). Its **Options > SCUNet Denoise** page downloads ONNX Runtime and the model; no pip is involved. Needs a Galileo newer than 0.9.14alpha. The model is a release asset of this repository ([`scunet_denoise-model-1`](https://github.com/gordtulloch/Galileo-Plugins/releases/tag/scunet_denoise-model-1)): the SCUNet authors' weights converted to ONNX. No licence is stated specifically for those weights, and they are not covered by this repository's GPL licence. Requirements `SDN-010`…`SDN-060`: `docs/plugins/scunet_denoise/` in the Galileo repository.
 
 ```bash
 cd Galileo-Plugins/scunet_denoise

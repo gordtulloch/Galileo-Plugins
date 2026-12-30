@@ -30,9 +30,10 @@ def _megabytes(count: int) -> str:
 
 
 class SettingsPage(QWidget):
-    def __init__(self, denoiser: Denoiser) -> None:
+    def __init__(self, denoiser: Denoiser, supported: bool = True) -> None:
         super().__init__()
         self._denoiser = denoiser
+        self._supported = supported
         self._downloader: downloads.Downloader | None = None
 
         layout = QVBoxLayout(self)
@@ -90,6 +91,13 @@ class SettingsPage(QWidget):
         self.refresh()
 
     def refresh(self, message: str = "") -> None:
+        if not self._supported:  # an older Galileo: nothing here would ever run
+            self.status.setText("This version of Galileo cannot process thumbnails. Update Galileo to use this plugin.")
+            for widget in (self.enabled_check, self.download_btn, self.cancel_btn, self.model_btn, self.progress):
+                widget.setEnabled(False)
+            self.progress.setVisible(False)
+            self.remove_btn.setEnabled(downloads.data_dir().exists())
+            return
         busy = self._downloader is not None
         pending = downloads.pending_bytes()
         have = downloads.has_model() and downloads.has_runtime()

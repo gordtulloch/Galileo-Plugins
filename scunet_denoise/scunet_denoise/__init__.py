@@ -45,7 +45,8 @@ class ScunetDenoisePlugin(PluginBase):
         if self._denoiser is None:
             return None
         from scunet_denoise.ui import SettingsPage
-        return SettingsPage(self._denoiser)
+        supported = hasattr(self._ctx, "register_thumbnail_processor")
+        return SettingsPage(self._denoiser, supported)
 
 
 __all__ = ["ScunetDenoisePlugin"]

@@ -29,8 +29,7 @@ GITHUB_REPO_URL = "https://github.com/gordtulloch/Galileo-Plugins"
 
 # Held back from the current Galileo release: still built, but left out of the
 # marketplace index. Keep in step with DEFERRED in Galileo's galileo/features.py.
-UNLISTED = frozenset({"nodeconnect", "webconnect", "generic_relay", "switchbot_bot",
-                      "scunet_denoise"})   # its model is not published yet
+UNLISTED = frozenset({"nodeconnect", "webconnect", "generic_relay", "switchbot_bot"})
 
 
 def _find_plugin_dirs() -> list[Path]:
