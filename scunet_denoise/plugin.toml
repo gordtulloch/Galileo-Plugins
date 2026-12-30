@@ -1,0 +1,15 @@
+# SCUNet thumbnail denoiser — installed by the Galileo Plugin Marketplace or via
+# Options > Plugins > Install from file.
+#
+# Cleans the noise from the Library's thumbnails with the SCUNet network. It declares no pip
+# requirements: ONNX Runtime and the model are downloaded from its Options page when the user asks.
+
+name        = "scunet_denoise"
+version     = "0.1.0"
+api_min     = "1"
+api_max     = "1"
+author      = "Gord Tulloch"
+description = "Denoise the Library's thumbnails with the SCUNet network"
+tier        = "first_party"
+nav_level   = "secondary"
+entry_point = "scunet_denoise"
