@@ -39,17 +39,29 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # GitHub's API now and then answers 500; try again rather than failing the whole run.
+          retry() {
+            for attempt in 1 2 3 4; do
+              "$@" && return 0
+              echo "attempt $attempt failed: $*" >&2
+              sleep $((attempt * 15))
+            done
+            "$@"
+          }
+          publish() {
+            if gh release view "$1" >/dev/null 2>&1; then
+              gh release upload "$1" "$2" --clobber
+            else
+              gh release create "$1" "$2" --title "$3"                 --notes "Galileo plugin $3. Installed from the Galileo plugin Marketplace."
+            fi
+          }
           for zip in */dist/galileo-plugin-*.zip; do
             name=$(basename "$zip" .zip)
             name=${name#galileo-plugin-}
             version=${name##*-}
             plugin=${name%-*}
             tag="${plugin}-v${version}"
-            if gh release view "$tag" >/dev/null 2>&1; then
-              gh release upload "$tag" "$zip" --clobber
-            else
-              gh release create "$tag" "$zip" --title "$plugin $version"                 --notes "Galileo plugin $plugin $version. Installed from the Galileo plugin Marketplace."
-            fi
+            retry publish "$tag" "$zip" "$plugin $version"
           done
 
       - name: Commit plugins.json
