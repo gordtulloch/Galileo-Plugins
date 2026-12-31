@@ -6,7 +6,7 @@ All notable changes to this plugin are documented here ([Keep a Changelog](https
 
 ### Fixed
 
-- **Star positions are found when SIMBAD's main server is down.** When the variable star index does not give a position, the SIMBAD lookup used by Analyze and Live Photometry now falls back to SIMBAD's Harvard mirror. It no longer asks for a magnitude, which nothing used and which made the mirror time out.
+- **Star positions are found when SIMBAD's main server is down.** When the variable star index does not give a position, the SIMBAD lookup used by Analyze and Live Photometry now falls back to SIMBAD's Harvard mirror. It no longer asks for a magnitude, which nothing used, and uses the mirror's per-object page, as the mirror's query service is usually too busy.
 
 ## [1.1.1] - 2026-12-28
 

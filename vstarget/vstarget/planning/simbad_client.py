@@ -14,27 +14,52 @@ logger = logging.getLogger(__name__)
 _VIZIER_URLS = ("https://vizier.cds.unistra.fr/viz-bin/asu-tsv", "https://vizier.cfa.harvard.edu/viz-bin/asu-tsv")
 
 
-# The primary CDS server first, then its Harvard mirror, for when CDS is down.
-_SIMBAD_SERVERS = ("simbad.cds.unistra.fr", "simbad.harvard.edu")
+# SIMBAD's Harvard mirror, for when the CDS server is down. Exact names use its per-object page: its query
+# (TAP) service turns most requests away as "too busy".
+_SIMBAD_MIRROR = "simbad.cfa.harvard.edu"
+
+
+def _fetch_mirror_page(name: str) -> str:
+    import requests
+
+    response = requests.get(f"https://{_SIMBAD_MIRROR}/simbad/sim-id", timeout=30, params={
+        "Ident": name, "output.format": "votable", "output.params": "main_id,ra(d),dec(d),otype,flux(V)"})
+    response.raise_for_status()
+    return response.text
+
+
+def _query_mirror_by_name(name: str):
+    """The mirror's answer for *name* as a table of ``main_id``, ``ra``, ``dec`` (degrees), ``otype`` and ``V``;
+    ``None`` when SIMBAD does not know the name. Raises if the answer is not a VOTable."""
+    from xml.etree import ElementTree
+
+    from astropy.table import Table
+
+    root = ElementTree.fromstring(_fetch_mirror_page(name).strip().encode("utf-8"))    # noqa: S314 - SIMBAD, no DTD
+    if not root.tag.endswith("VOTABLE"):
+        raise ValueError("SIMBAD mirror did not return a VOTable")
+    rows = [[(cell.text or "").strip() for cell in row] for row in root.iter() if row.tag.endswith("TR")]
+    if not rows:
+        return None
+    return Table(rows=[(main_id, float(ra), float(dec), otype, float(v) if v else float("nan"))
+                       for main_id, ra, dec, otype, v in rows],
+                 names=("main_id", "ra", "dec", "otype", "V"))
 
 
 def _query_simbad(name: str):
-    """``query_object`` for *name*, trying each of :data:`_SIMBAD_SERVERS` in turn and raising the last error if
-    none answers. No extra votable field: only the position is needed, asking for a magnitude drops stars that have
-    none, and the heavier query times out on the mirror."""
+    """The position of *name* from the CDS server, falling back to the Harvard mirror; raises if neither answers.
+    No extra votable field on CDS: only the position is needed, and asking for a magnitude drops stars that have
+    none."""
     from astroquery.simbad import Simbad  # type: ignore[import]
 
-    for server in _SIMBAD_SERVERS:
-        try:
-            simbad = Simbad()
-            simbad.server = server
-            simbad.TIMEOUT = 15
-            return simbad.query_object(name)
-        except Exception as exc:
-            if server == _SIMBAD_SERVERS[-1]:
-                raise
-            logger.warning("Position of %r: SIMBAD did not answer at %s: %s", name, server,
-                           " ".join(str(exc).split())[:300])
+    try:
+        simbad = Simbad()
+        simbad.TIMEOUT = 15
+        return simbad.query_object(name)
+    except Exception as exc:
+        logger.warning("Position of %r: SIMBAD did not answer at CDS, trying %s: %s", name, _SIMBAD_MIRROR,
+                       " ".join(str(exc).split())[:300])
+        return _query_mirror_by_name(name)
 
 
 def _request_vsx_by_name(url: str, name: str) -> str:
