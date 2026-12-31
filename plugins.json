@@ -40,6 +40,14 @@
     "download_url": "https://github.com/gordtulloch/Galileo-Plugins/releases/download/mobileconnect-v0.1.4/galileo-plugin-mobileconnect-0.1.4.zip"
   },
   {
+    "name": "scunet_denoise",
+    "description": "Denoise the Library's thumbnails with the SCUNet network (needs a Galileo newer than 0.9.14alpha)",
+    "version": "0.1.0",
+    "tier": "first_party",
+    "author": "Gord Tulloch",
+    "download_url": "https://github.com/gordtulloch/Galileo-Plugins/releases/download/scunet_denoise-v0.1.0/galileo-plugin-scunet_denoise-0.1.0.zip"
+  },
+  {
     "name": "skyshot_solver",
     "description": "Add the Skyshot blind plate solver, and download its star index from Options",
     "version": "0.1.1",
@@ -70,13 +78,5 @@
     "tier": "first_party",
     "author": "Gord Tulloch",
     "download_url": "https://github.com/gordtulloch/Galileo-Plugins/releases/download/wandererbox-v1.0.0/galileo-plugin-wandererbox-1.0.0.zip"
-  },
-  {
-    "name": "scunet_denoise",
-    "description": "Denoise the Library's thumbnails with the SCUNet network (needs a Galileo newer than 0.9.14alpha)",
-    "version": "0.1.0",
-    "tier": "first_party",
-    "author": "Gord Tulloch",
-    "download_url": "https://github.com/gordtulloch/Galileo-Plugins/releases/download/scunet_denoise-v0.1.0/galileo-plugin-scunet_denoise-0.1.0.zip"
   }
 ]
