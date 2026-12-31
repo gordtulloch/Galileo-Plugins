@@ -247,6 +247,31 @@ async def test_tc_vst_080_simbad_coordinate_fallback(vst_planner):
     vst_planner._simbad.lookup.assert_called_with("R Leo")
 
 
+@pytest.mark.requirement("TC-VST-080")
+@pytest.mark.priority("MVP")
+async def test_tc_vst_080_simbad_mirror_is_tried_when_the_primary_server_fails(monkeypatch):
+    """VST-080: A failing primary SIMBAD server falls through to the mirror; all failing gives no position."""
+    client_mod = pytest.importorskip("vstarget.planning.simbad_client")
+    simbad_mod = pytest.importorskip("astroquery.simbad")
+    from astropy.table import Table
+
+    down = {client_mod._SIMBAD_SERVERS[0]}
+
+    class FakeSimbad:
+        def query_object(self, name):
+            if self.server in down:
+                raise OSError("404")
+            return Table({"ra": [146.89], "dec": [11.43]})
+
+    monkeypatch.setattr(simbad_mod, "Simbad", FakeSimbad)
+    monkeypatch.setattr(client_mod, "vsx_position", lambda name: {})
+
+    found = await client_mod.SimbadClient().lookup("R Leo")
+    assert found == {"ra_deg": pytest.approx(146.89), "dec_deg": pytest.approx(11.43), "magnitude_v": None}
+    down.update(client_mod._SIMBAD_SERVERS)
+    assert await client_mod.SimbadClient().lookup("R Leo") == {}
+
+
 # ---------------------------------------------------------------------------
 # TC-VST-090
 # ---------------------------------------------------------------------------

@@ -14,6 +14,29 @@ logger = logging.getLogger(__name__)
 _VIZIER_URLS = ("https://vizier.cds.unistra.fr/viz-bin/asu-tsv", "https://vizier.cfa.harvard.edu/viz-bin/asu-tsv")
 
 
+# The primary CDS server first, then its Harvard mirror, for when CDS is down.
+_SIMBAD_SERVERS = ("simbad.cds.unistra.fr", "simbad.harvard.edu")
+
+
+def _query_simbad(name: str):
+    """``query_object`` for *name*, trying each of :data:`_SIMBAD_SERVERS` in turn and raising the last error if
+    none answers. No extra votable field: only the position is needed, asking for a magnitude drops stars that have
+    none, and the heavier query times out on the mirror."""
+    from astroquery.simbad import Simbad  # type: ignore[import]
+
+    for server in _SIMBAD_SERVERS:
+        try:
+            simbad = Simbad()
+            simbad.server = server
+            simbad.TIMEOUT = 15
+            return simbad.query_object(name)
+        except Exception as exc:
+            if server == _SIMBAD_SERVERS[-1]:
+                raise
+            logger.warning("Position of %r: SIMBAD did not answer at %s: %s", name, server,
+                           " ".join(str(exc).split())[:300])
+
+
 def _request_vsx_by_name(url: str, name: str) -> str:
     import requests
 
@@ -54,12 +77,7 @@ class SimbadClient:
         if found:
             return found
         try:
-            from astroquery.simbad import Simbad  # type: ignore[import]
-
-            custom_simbad = Simbad()
-            custom_simbad.add_votable_fields("flux(V)")
-
-            result_table = await asyncio.to_thread(custom_simbad.query_object, target_name)
+            result_table = await asyncio.to_thread(_query_simbad, target_name)
             if result_table is None or len(result_table) == 0:
                 logger.warning("Position of %r: SIMBAD does not know the name", target_name)
                 return {}
@@ -70,12 +88,11 @@ class SimbadClient:
             sexagesimal = str(row[columns["ra"]]).strip().count(" ") > 0
             coord = SkyCoord(ra=row[columns["ra"]], dec=row[columns["dec"]],
                              unit=("hourangle" if sexagesimal else "deg", "deg"), frame="icrs")
-            flux = columns.get("flux_v") or columns.get("v")
             logger.info("Position of %r: SIMBAD gives RA %.5f Dec %.5f", target_name, coord.ra.deg, coord.dec.deg)
             return {
                 "ra_deg": float(coord.ra.deg),
                 "dec_deg": float(coord.dec.deg),
-                "magnitude_v": float(row[flux]) if flux and row[flux] else None,
+                "magnitude_v": None,
             }
         except Exception as exc:
             logger.warning("Position of %r: SIMBAD failed: %s", target_name, " ".join(str(exc).split())[:300])
